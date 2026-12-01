@@ -1,0 +1,18 @@
+# Godot 引擎缓存
+.godot/
+*.import
+
+# 存档与本地运行产物
+saves/
+*.log
+_*.txt
+
+# 视频素材（大文件，走带外；只保留转码说明）
+assets/video/*.ogv
+assets/video/*.mp4
+
+# 编辑器
+.vscode/
+.idea/
+# Godot 为视频生成的 uid 元数据（视频本身不入库）
+assets/video/*.ogv.uid
