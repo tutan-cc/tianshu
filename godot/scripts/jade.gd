@@ -58,6 +58,7 @@ var _btn_sell: Button
 var _overlay: Control
 var _overlay_box: VBoxContainer
 var _auto_running := false
+var _audio: JadeAudio
 
 
 func _ready() -> void:
@@ -66,8 +67,13 @@ func _ready() -> void:
 	_stage.name = "Stage"
 	add_child(_stage)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_audio = JadeAudio.new()
+	_audio.name = "Audio"
+	add_child(_audio)
 	_build_ui()
 	_deal_round()
+	_audio.start_bgm()
+	_audio.play("enter_table")
 	if _autoplay:
 		call_deferred("_auto_loop")
 	var demo := OS.get_environment("TIANSHU_JADE_DEMO")
@@ -237,7 +243,7 @@ func _select(i: int) -> void:
 				s.set_hover(false)
 	_stage.focus(SLOT_X[i] * 0.55, true)
 	_refresh_ui()
-	_play_tone(720.0, 60, 0.10)
+	_audio.play("select")
 
 
 func _on_open() -> void:
@@ -250,7 +256,7 @@ func _on_open() -> void:
 	_busy = true
 	_phase = "busy"
 	_refresh_ui()
-	_play_grind()
+	_audio.play("window")
 	n.play_window()
 	await get_tree().create_timer(0.62).timeout
 	d["opened"] = true
@@ -258,7 +264,6 @@ func _on_open() -> void:
 	_busy = false
 	_phase = "pick"
 	_refresh_ui()
-	_play_tone(880.0, 110, 0.16)
 	_update_hover()
 
 
@@ -275,7 +280,7 @@ func _on_cut() -> void:
 	var at := n.global_position
 	var h := 0.075 * STONE_SCALE
 	_stage.saw_anim(at, h)
-	_play_grind()
+	_audio.play("cut")
 	await get_tree().create_timer(0.62).timeout
 	n.play_cut()
 	await get_tree().create_timer(0.62).timeout
@@ -295,7 +300,7 @@ func _on_sell() -> void:
 	_phase = "busy"
 	_refresh_ui()
 	n.play_sell()
-	_play_tone(520.0, 90, 0.14)
+	_audio.play("select", 0.85, -2.0)
 	await get_tree().create_timer(0.5).timeout
 	_settle(_sel, "sell")
 	_busy = false
@@ -326,6 +331,10 @@ func _settle(i: int, action: String) -> void:
 	if is_instance_valid(n):
 		n.finish_settled()
 	_flash_delta(i, delta)
+	if delta > 0:
+		_audio.play("win")
+	else:
+		_audio.play("lose")
 	if _all_settled():
 		_sel = -1
 		_refresh_ui()
@@ -391,10 +400,8 @@ func _play_ending(tier: String) -> void:
 			sub = "看得准 · 稳着来"
 			reward = "现金 +12 ｜ 智力 +3"
 	_show_big_card(title, sub, "本局盈亏 %+d\n%s" % [_cash, reward], GOOD if tier != "miss" else BAD)
-	if tier != "miss":
-		Sfx.ok()
-	else:
-		Sfx.fail()
+	_audio.duck_bgm()
+	_audio.play("result")
 	await get_tree().create_timer(2.4 if not _autoplay else 0.6).timeout
 	get_tree().change_scene_to_file("res://scenes/map2d.tscn")
 
@@ -779,74 +786,6 @@ func _spacer(h: float) -> Control:
 	var c := Control.new()
 	c.custom_minimum_size = Vector2(0, h)
 	return c
-
-
-# ── 音效（运行时合成，不依赖资源）────────────────────────
-func _play_tone(freq: float, ms: int, vol: float) -> void:
-	var p := AudioStreamPlayer.new()
-	p.stream = _tone(freq, ms, vol, true)
-	p.bus = "Master"
-	add_child(p)
-	p.finished.connect(p.queue_free)
-	p.play()
-
-
-func _tone(freq: float, ms: int, vol: float, decay: bool) -> AudioStreamWAV:
-	var rate := 22050
-	var n := int(rate * ms / 1000.0)
-	var data := PackedByteArray()
-	data.resize(n * 2)
-	for i in range(n):
-		var t := float(i) / float(rate)
-		var env := 1.0
-		if decay:
-			env = 1.0 - float(i) / float(n)
-		var s := sin(TAU * freq * t) * env * vol
-		var v := int(clampf(s, -1.0, 1.0) * 32767.0)
-		data[i * 2] = v & 0xFF
-		data[i * 2 + 1] = (v >> 8) & 0xFF
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = rate
-	w.stereo = false
-	w.data = data
-	return w
-
-
-func _play_grind() -> void:
-	var p := AudioStreamPlayer.new()
-	p.stream = _grind(620)
-	p.bus = "Master"
-	add_child(p)
-	p.finished.connect(p.queue_free)
-	p.play()
-
-
-func _grind(ms: int) -> AudioStreamWAV:
-	var rate := 22050
-	var n := int(rate * ms / 1000.0)
-	var data := PackedByteArray()
-	data.resize(n * 2)
-	var lp := 0.0
-	var dur := maxf(0.001, float(ms) / 1000.0)
-	for i in range(n):
-		var t := float(i) / float(rate)
-		var white := randf() * 2.0 - 1.0
-		lp = lp * 0.86 + white * 0.14
-		var am := 0.55 + 0.45 * sin(TAU * 46.0 * t)
-		var s := (white * 0.35 + lp * 1.4) * am * 0.22
-		if t > 0.35:
-			var k := 1.0 - (t - 0.35) / maxf(0.001, dur - 0.35)
-			s *= maxf(0.0, k)
-		var v := int(clampf(s, -1.0, 1.0) * 32767.0)
-		data[i * 2] = v & 0xFF
-		data[i * 2 + 1] = (v >> 8) & 0xFF
-	var w := AudioStreamWAV.new()
-	w.format = AudioStreamWAV.FORMAT_16_BITS
-	w.mix_rate = rate
-	w.stereo = false
-	w.data = data
-	return w
 
 
 # ── 截图 ──────────────────────────────────────────────────
