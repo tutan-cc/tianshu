@@ -41,6 +41,10 @@ var _detail_name: Label
 var _detail_meta: Label
 var _detail_bonus: Label
 var _detail_actions: HBoxContainer
+var _tip: PanelContainer
+var _tip_title: Label
+var _tip_meta: Label
+var _tip_body: Label
 
 
 # ---------------------------------------------------------------- 人形剪影
@@ -84,6 +88,7 @@ func _ready() -> void:
 	_build_doll()
 	_build_items()
 	_build_detail()
+	_build_tooltip()
 	RPG.changed.connect(_refresh)
 	_refresh()
 	if OS.get_environment("TIANSHU_RPG_TEST") == "1":
@@ -323,6 +328,9 @@ func _render_slots() -> void:
 			C_MUTED if equipped != "" else Color(0.28, 0.30, 0.34), HORIZONTAL_ALIGNMENT_CENTER)
 
 		btn.pressed.connect(_on_slot.bind(sid))
+		if equipped != "":
+			btn.mouse_entered.connect(_hover_item.bind(equipped))
+			btn.mouse_exited.connect(_hide_tip)
 
 
 func _on_slot(sid: String) -> void:
@@ -406,16 +414,18 @@ func _make_tile(entry: Dictionary) -> Button:
 	var it: Dictionary = RPGData.item(id)
 	var rarity := int(it.get("rarity", 1))
 	var equipped := RPG.is_equipped(id)
+	var selected := id == _sel
 
 	var btn := Button.new()
 	btn.custom_minimum_size = Vector2(CELL, CELL)
 	btn.size = Vector2(CELL, CELL)
 	btn.flat = true
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.tooltip_text = "%s\n%s" % [str(it.get("n", id)), str(it.get("d", ""))]
+	btn.mouse_entered.connect(_hover_item.bind(id))
+	btn.mouse_exited.connect(_hide_tip)
 
-	var bg := _mk_panel(btn, Vector2.ZERO, Vector2(CELL, CELL), C_TILE, 3,
-		RPGData.rarity_color(rarity) if rarity >= 3 else C_BORDER, 1)
+	var border_col := Color(0.80, 0.84, 0.90) if selected else (RPGData.rarity_color(rarity) if rarity >= 3 else C_BORDER)
+	var bg := _mk_panel(btn, Vector2.ZERO, Vector2(CELL, CELL), C_TILE, 3, border_col, 2 if selected else 1)
 	(bg.get_theme_stylebox("panel") as StyleBoxFlat).bg_color = C_TILE if not equipped else Color(0.135, 0.165, 0.145)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -479,8 +489,10 @@ func _build_detail() -> void:
 
 
 func _select(id: String) -> void:
+	_hide_tip()
 	_sel = id
 	RPG.mark_seen(id)
+	_render_grid()
 	_render_detail()
 
 
@@ -542,9 +554,87 @@ func _mk_button(text: String, cb: Callable) -> Button:
 	return b
 
 
+# ---------------------------------------------------------------- 自绘提示（替换 Godot 默认浅灰 tooltip）
+
+func _build_tooltip() -> void:
+	_tip = PanelContainer.new()
+	_tip.visible = false
+	_tip.z_index = 200
+	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.075, 0.082, 0.098, 0.985)
+	sb.set_corner_radius_all(4)
+	sb.set_border_width_all(1)
+	sb.border_color = Color(0.26, 0.28, 0.33)
+	sb.content_margin_left = 11
+	sb.content_margin_right = 11
+	sb.content_margin_top = 9
+	sb.content_margin_bottom = 9
+	_tip.add_theme_stylebox_override("panel", sb)
+	add_child(_tip)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 3)
+	_tip.add_child(box)
+
+	_tip_title = Label.new()
+	_tip_title.add_theme_font_size_override("font_size", 14)
+	box.add_child(_tip_title)
+
+	_tip_meta = Label.new()
+	_tip_meta.add_theme_font_size_override("font_size", 11)
+	_tip_meta.add_theme_color_override("font_color", C_MUTED)
+	box.add_child(_tip_meta)
+
+	_tip_body = Label.new()
+	_tip_body.add_theme_font_size_override("font_size", 11)
+	_tip_body.add_theme_color_override("font_color", Color(0.80, 0.84, 0.88))
+	_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_tip_body.custom_minimum_size = Vector2(236, 0)
+	box.add_child(_tip_body)
+
+
+func _hover_item(id: String) -> void:
+	if id == "" or not RPGData.has_item(id) or _tip == null:
+		return
+	var it: Dictionary = RPGData.item(id)
+	_tip_title.text = str(it.get("n", id))
+	_tip_title.add_theme_color_override("font_color", RPGData.rarity_color(maxi(int(it.get("rarity", 1)), 2)))
+
+	var kind := "消耗品" if str(it.get("cat", "")) == "cons" else RPGData.slot_name(str(it.get("slot", "")))
+	_tip_meta.text = "%s ｜ 持有 %d%s" % [kind, RPG.count_of(id), " ｜ 已装备" if RPG.is_equipped(id) else ""]
+
+	var lines: Array = []
+	var desc := str(it.get("d", ""))
+	if not desc.is_empty():
+		lines.append(desc)
+	for b in RPGData.bonus_lines(it.get("bonus", {})):
+		lines.append(str(b))
+	for u in RPGData.bonus_lines(it.get("use", {})):
+		lines.append("使用：" + str(u))
+	_tip_body.text = "\n".join(lines)
+
+	_tip.visible = true
+	_tip.reset_size()
+	var m := get_global_mouse_position()
+	var sz := _tip.size
+	var pos := m + Vector2(18, 20)
+	if pos.x + sz.x > 1268.0:
+		pos.x = m.x - sz.x - 18.0
+	if pos.y + sz.y > 712.0:
+		pos.y = m.y - sz.y - 12.0
+	_tip.position = pos
+
+
+func _hide_tip() -> void:
+	if _tip != null:
+		_tip.visible = false
+
+
 # ---------------------------------------------------------------- 刷新
 
 func _refresh() -> void:
+	_hide_tip()
 	_render_tabs()
 	_render_stats()
 	_render_slots()
@@ -587,9 +677,38 @@ func _mk_label(parent: Control, text: String, pos: Vector2, sz: Vector2, fs: int
 	return l
 
 
+## 冷色径向光晕：给深色图标垫一层，避免和深色格子糊在一起
+static var _glow_tex: Texture2D
+
+
+static func _glow_texture() -> Texture2D:
+	if _glow_tex == null:
+		var g := Gradient.new()
+		g.set_color(0, Color(0.56, 0.67, 0.88, 0.12))
+		g.set_color(1, Color(0.56, 0.67, 0.88, 0.0))
+		var t := GradientTexture2D.new()
+		t.gradient = g
+		t.fill = GradientTexture2D.FILL_RADIAL
+		t.fill_from = Vector2(0.5, 0.5)
+		t.fill_to = Vector2(1.0, 0.5)
+		t.width = 64
+		t.height = 64
+		_glow_tex = t
+	return _glow_tex
+
+
 ## 图标块：优先加载贴图，缺失时回退成“色块 + 首字”，保证没有素材也能看清
 func _icon_block(parent: Control, icon_path: String, fallback: String, pos: Vector2, sz: Vector2,
 		tint: Color, fs: int = 14) -> void:
+	var glow := TextureRect.new()
+	glow.texture = _glow_texture()
+	glow.position = pos
+	glow.size = sz
+	glow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	glow.stretch_mode = TextureRect.STRETCH_SCALE
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(glow)
+
 	if icon_path != "" and ResourceLoader.exists(icon_path):
 		var tr := TextureRect.new()
 		# 顺序很重要：先关掉“按贴图原始尺寸撑开”，否则 1024 的原图会把控件顶大

@@ -78,6 +78,16 @@ func _ready() -> void:
 	print("[click] 卸下后 equipment=", RPG.equipment, " 体能=", RPG.stat_total("phy"))
 	await _shot("07_unequipped")
 
+	# 6) 悬停提示：把鼠标挪到格子上再触发 mouse_entered
+	var hs := _tiles(view)
+	if hs.size() > 3:
+		var hb := hs[3] as Button
+		Input.warp_mouse(hb.get_global_rect().position + hb.size * 0.5)
+		await _wait(0.15)
+		hb.mouse_entered.emit()
+		await _wait(0.25)
+	await _shot("08_tooltip")
+
 	print("[click] 完成，截图在 ", _dir)
 	get_tree().quit()
 
