@@ -1,0 +1,123 @@
+{
+  "version": 1,
+  "note": "联系人静态数据。thread 是初始对话（from=me/them，time 只在显示时用），unread 是初始未读数，replies 是玩家可选的话题：选后自己发 t、羁绊按 bond 增减、对方按 reply 顺序回话。头像缺失时界面回退成首字色块。",
+  "contacts": [
+    {
+      "id": "fang", "n": "芳姐", "r": "房东", "bond": "fang",
+      "icon": "res://art/icons/faces/fang_calm.png", "unread": 1,
+      "thread": [
+        { "from": "them", "t": "这个月房租记得转我。", "time": "09:12" },
+        { "from": "me", "t": "收到，今晚转。", "time": "09:15" },
+        { "from": "them", "t": "行，水电单放你门口了。", "time": "09:16" }
+      ],
+      "replies": [
+        { "t": "水电单拍给我一下", "bond": 1, "reply": ["拍给你了，自己看。", "上个月水费有点高。"] },
+        { "t": "最近手头紧，宽限几天", "bond": -1, "reply": ["……行吧，最多五天。"] }
+      ]
+    },
+    {
+      "id": "su", "n": "苏晚晴", "r": "跑步女孩", "bond": "su",
+      "icon": "res://art/icons/faces/stud_calm.png", "unread": 1,
+      "thread": [
+        { "from": "them", "t": "明早六点，滨江绿道，跑不跑？", "time": "07:40" },
+        { "from": "me", "t": "跑！", "time": "07:44" },
+        { "from": "them", "t": "别迟到，我可不等人。", "time": "07:45" }
+      ],
+      "replies": [
+        { "t": "给我带瓶水", "bond": 1, "reply": ["行，冰的。", "跑完请我吃早饭。"] },
+        { "t": "今晚早点睡", "bond": 1, "reply": ["知道啦，啰嗦。"] }
+      ]
+    },
+    {
+      "id": "lin", "n": "林溪", "r": "女同事", "bond": "lin",
+      "icon": "res://art/icons/faces/office_calm.png", "unread": 2,
+      "thread": [
+        { "from": "them", "t": "周报记得今天下班前发我。", "time": "10:02" },
+        { "from": "me", "t": "好。", "time": "10:05" },
+        { "from": "them", "t": "还有，会议室你订一下。", "time": "10:06" }
+      ],
+      "replies": [
+        { "t": "会议室订好了", "bond": 1, "reply": ["收到。", "下午三点，别忘。"] },
+        { "t": "周报能明天交吗", "bond": -1, "reply": ["不行，今天要。"] }
+      ]
+    },
+    {
+      "id": "wen", "n": "温阮", "r": "考研女孩", "bond": "wen",
+      "icon": "res://art/icons/faces/stud_calm.png", "unread": 0,
+      "thread": [
+        { "from": "them", "t": "图书馆占座，来不来？", "time": "13:20" },
+        { "from": "me", "t": "来。", "time": "13:22" },
+        { "from": "them", "t": "带杯热牛奶，谢谢～", "time": "13:22" }
+      ],
+      "replies": [
+        { "t": "牛奶买好了", "bond": 2, "reply": ["谢谢！", "今天状态不错。"] },
+        { "t": "今天有事，不去了", "bond": 0, "reply": ["好吧，那我自己学。"] }
+      ]
+    },
+    {
+      "id": "lei", "n": "雷姐", "r": "拳击教练", "bond": "lei",
+      "icon": "res://art/icons/faces/office_calm.png", "unread": 1,
+      "thread": [
+        { "from": "them", "t": "明晚七点，拳馆，别迟到。", "time": "18:30" },
+        { "from": "me", "t": "是！", "time": "18:31" },
+        { "from": "them", "t": "缠手带记得带上。", "time": "18:31" }
+      ],
+      "replies": [
+        { "t": "今晚加练一组", "bond": 2, "reply": ["行，有骨气。", "别硬撑。"] },
+        { "t": "缠手带找不到了", "bond": -1, "reply": ["……我借你一条。", "下次自己备好。"] }
+      ]
+    },
+    {
+      "id": "hong", "n": "红姐", "r": "酒吧老板娘", "bond": "hong",
+      "icon": "res://art/icons/faces/fang_calm.png", "unread": 1,
+      "thread": [
+        { "from": "them", "t": "今晚店里忙，过来帮忙？", "time": "19:05" },
+        { "from": "me", "t": "给钱吗？", "time": "19:07" },
+        { "from": "them", "t": "管你一顿酒。", "time": "19:08" }
+      ],
+      "replies": [
+        { "t": "马上到", "bond": 1, "reply": ["吧台见。", "别穿太正式。"] },
+        { "t": "今天累了，不去", "bond": 0, "reply": ["行，改天。"] }
+      ]
+    },
+    {
+      "id": "guo", "n": "陈果", "r": "妹妹", "bond": "guo",
+      "icon": "res://art/icons/faces/stud_calm.png", "unread": 1,
+      "thread": [
+        { "from": "them", "t": "哥，生活费……", "time": "12:10" },
+        { "from": "me", "t": "多少？", "time": "12:12" },
+        { "from": "them", "t": "五百就够啦～", "time": "12:12" }
+      ],
+      "replies": [
+        { "t": "转你了，省着点花", "bond": 2, "reply": ["收到！爱你！", "我会省着花的。"] },
+        { "t": "这个月也没有", "bond": -1, "reply": ["……哦。", "那我自己想办法。"] }
+      ]
+    },
+    {
+      "id": "lu", "n": "白露", "r": "夜班护士", "bond": "lu",
+      "icon": "res://art/icons/faces/lu_calm.png", "unread": 0,
+      "thread": [
+        { "from": "them", "t": "刚下夜班，困死了。", "time": "08:15" },
+        { "from": "me", "t": "早点睡。", "time": "08:16" },
+        { "from": "them", "t": "睡不着，陪我聊会儿。", "time": "08:17" }
+      ],
+      "replies": [
+        { "t": "夜班辛苦，注意身体", "bond": 2, "reply": ["谢谢。", "你也是，别熬夜。"] },
+        { "t": "我给你带早餐", "bond": 1, "reply": ["不用啦，我自己有。", "……那谢谢。"] }
+      ]
+    },
+    {
+      "id": "man", "n": "顾曼", "r": "投资人", "bond": "man",
+      "icon": "res://art/icons/faces/office_calm.png", "unread": 1,
+      "thread": [
+        { "from": "them", "t": "你的项目我看了。", "time": "15:40" },
+        { "from": "me", "t": "怎么说？", "time": "15:41" },
+        { "from": "them", "t": "明天下午三点，来我办公室。", "time": "15:42" }
+      ],
+      "replies": [
+        { "t": "准时到", "bond": 1, "reply": ["别迟到。", "把数据也带上。"] },
+        { "t": "能改个时间吗", "bond": -1, "reply": ["不行，就三点。"] }
+      ]
+    }
+  ]
+}

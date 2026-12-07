@@ -23,6 +23,7 @@ const GAMES := [
 	{"n": "一句话入口", "s": "res://scenes/nlroute.tscn"},
 	{"n": "街角小店", "s": "res://scenes/shop.tscn"},
 	{"n": "角色装备", "s": "res://scenes/character.tscn"},
+	{"n": "联系人", "s": "res://scenes/contacts.tscn"},
 	{"n": "验收清单", "s": "res://scenes/verify.tscn"},
 	{"n": "结局回顾", "s": "res://scenes/endings.tscn"},
 	{"n": "设置", "s": "res://scenes/settings.tscn"},

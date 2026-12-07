@@ -16,14 +16,7 @@ const C_TILE := Color(0.145, 0.155, 0.175)
 ## 属性长条统一用这一支柔和的灰绿（不按属性分色）
 const C_BAR := Color(0.549, 0.655, 0.616)
 
-const NAV := [
-	{ "n": "地图", "scene": "res://scenes/map2d.tscn" },
-	{ "n": "装备", "scene": "" },
-	{ "n": "心愿", "scene": "" },
-	{ "n": "恋爱", "scene": "" },
-	{ "n": "联系人", "scene": "" },
-	{ "n": "存档", "scene": "" },
-]
+const NavBar := preload("res://scripts/nav_bar.gd")
 
 const GRID_COLS := 6
 const CELL := 74
@@ -103,81 +96,22 @@ func _build_base() -> void:
 		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(tex)
 
-	_build_nav()
+	var nav := NavBar.new()
+	nav.current = "装备"
+	nav.tab_pressed.connect(_on_nav)
+	add_child(nav)
 
 	var mark := _mk_label(self, "天枢 · TIANSHU", Vector2(940, 636), Vector2(300, 40), 26, Color(1, 1, 1, 0.06))
 	mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 
-func _build_nav() -> void:
-	var strip := ColorRect.new()
-	strip.color = Color(0.055, 0.06, 0.07)
-	strip.position = Vector2(0, 0)
-	strip.size = Vector2(1280, 56)
-	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(strip)
-
-	var line := ColorRect.new()
-	line.color = Color(0.13, 0.14, 0.16)
-	line.position = Vector2(0, 55)
-	line.size = Vector2(1280, 1)
-	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(line)
-
-	var x := 96.0
-	for item in NAV:
-		var active := str(item["n"]) == "装备"
-		var btn := Button.new()
-		btn.text = str(item["n"])
-		btn.flat = true
-		btn.position = Vector2(x - 18, 8)
-		btn.size = Vector2(110, 40)
-		btn.add_theme_font_size_override("font_size", 17)
-		btn.add_theme_color_override("font_color", C_TEXT if active else C_MUTED)
-		btn.add_theme_color_override("font_hover_color", C_TEXT)
-		btn.pressed.connect(_on_nav.bind(str(item["scene"]), str(item["n"])))
-		add_child(btn)
-		if active:
-			var hi := ColorRect.new()
-			hi.color = Color(1, 1, 1, 0.055)
-			hi.position = Vector2(x - 40, 0)
-			hi.size = Vector2(150, 56)
-			hi.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			hi.show_behind_parent = true
-			add_child(hi)
-			var under := ColorRect.new()
-			under.color = Color(0.95, 0.96, 0.98, 0.9)
-			under.position = Vector2(x - 6, 54)
-			under.size = Vector2(84, 2)
-			under.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			add_child(under)
-		if x > 96.0:
-			var sep := ColorRect.new()
-			sep.color = Color(0.16, 0.17, 0.19)
-			sep.position = Vector2(x - 52, 20)
-			sep.size = Vector2(1, 16)
-			sep.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			add_child(sep)
-		x += 186.0
-
-	var menu := Button.new()
-	menu.text = "≡"
-	menu.flat = true
-	menu.position = Vector2(1200, 10)
-	menu.size = Vector2(40, 36)
-	menu.add_theme_font_size_override("font_size", 22)
-	menu.add_theme_color_override("font_color", C_MUTED)
-	menu.pressed.connect(func(): Toast.notify("菜单：设置 / 返回主菜单"))
-	add_child(menu)
-
-
-func _on_nav(scene: String, name: String) -> void:
-	if name == "装备":
+func _on_nav(tab: String, scene: String) -> void:
+	if tab == "装备":
 		return
 	if scene != "":
 		get_tree().change_scene_to_file(scene)
 		return
-	Toast.notify("「%s」还没接入这个分支" % name)
+	Toast.notify("「%s」还没接入这个分支" % tab)
 
 
 # ---------------------------------------------------------------- 左：属性

@@ -71,6 +71,7 @@ func save_game() -> bool:
 		return false
 	var data: Dictionary = GameState.to_dict()
 	data["rpg"] = RPG.to_dict()
+	data["contacts"] = Contacts.to_dict()
 	f.store_string(JSON.stringify(data, "  "))
 	f.close()
 	return true
@@ -96,6 +97,11 @@ func load_game() -> bool:
 		RPG.from_dict(parsed["rpg"])
 	else:
 		RPG.reset()
+	# 联系人对话同样是可选段：旧档没有就回到初始对话
+	if parsed.has("contacts"):
+		Contacts.from_dict(parsed["contacts"])
+	else:
+		Contacts.reset()
 	return true
 
 

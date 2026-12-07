@@ -53,6 +53,10 @@ func _run_selftest() -> void:
 	GameState.node_id = "intro"
 	GameState.day = 2
 	GameState.per = 1
+	Contacts.reset()
+	var cid := str(Contacts.order[0])
+	Contacts.choose_reply(cid, 0)   # 发一条、留两条待送达，验证联系人段也能存读
+	var c_msgs := Contacts.messages(cid).size()
 	if not SaveSystem.save_game():
 		ok = false
 	GameState.reset()
@@ -61,6 +65,10 @@ func _run_selftest() -> void:
 	print("[selftest] after reload: cash=", GameState.cash, " node=", GameState.node_id,
 		" day=", GameState.day, " per=", GameState.per)
 	if GameState.cash != 15 or GameState.node_id != "intro" or GameState.day != 2: ok = false
+	print("[selftest] contacts after reload: msgs=", Contacts.messages(cid).size(), " expect=", c_msgs,
+		" pending=", Contacts.has_pending(cid))
+	if Contacts.messages(cid).size() != c_msgs or not Contacts.has_pending(cid): ok = false
+	Contacts.reset()
 
 	# 每个节点必须有镜头与选项
 	for id in GameData.nodes.keys():
@@ -130,6 +138,11 @@ func _build_ui() -> void:
 	b_rpg.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/character.tscn"))
 	box.add_child(b_rpg)
 
+	var b_contacts := Button.new()
+	b_contacts.text = "联系人"
+	b_contacts.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/contacts.tscn"))
+	box.add_child(b_contacts)
+
 	var b_set := Button.new()
 	b_set.text = "设置"
 	b_set.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/settings.tscn"))
@@ -160,6 +173,7 @@ func _on_new_game() -> void:
 	GameState.node_id = GameData.start_node()
 	GameState.shot_index = 0
 	RPG.reset()
+	Contacts.reset()
 	get_tree().change_scene_to_file("res://scenes/story.tscn")
 
 
