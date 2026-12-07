@@ -29,6 +29,8 @@ const GRID_COLS := 6
 const CELL := 74
 const GAP := 8
 const MIN_CELLS := 30
+## 道具卡固定宽度（含左右 content margin），避免被中文长句撑宽
+const CARD_W := 238.0
 
 ## 人物立绘
 const DOLL_PNG := "res://art/rpg/paperdoll.png"
@@ -475,7 +477,7 @@ func _build_card() -> void:
 	sb.shadow_color = Color(0, 0, 0, 0.55)
 	sb.shadow_size = 10
 	_card.add_theme_stylebox_override("panel", sb)
-	_card.custom_minimum_size = Vector2(258, 0)
+	_card.custom_minimum_size = Vector2(CARD_W, 0)
 	add_child(_card)
 
 	# 悬停移出时延迟收起，避免鼠标划过卡片边缘时闪烁
@@ -514,7 +516,7 @@ func _build_card() -> void:
 	_card_body.add_theme_font_size_override("font_size", 11)
 	_card_body.add_theme_color_override("font_color", Color(0.80, 0.84, 0.88))
 	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_card_body.custom_minimum_size = Vector2(232, 0)
+	_card_body.custom_minimum_size = Vector2(CARD_W - 26.0, 0)
 	box.add_child(_card_body)
 
 	_card_actions = HBoxContainer.new()
@@ -538,7 +540,11 @@ func _fill_card(id: String) -> void:
 	_card_title.text = str(it.get("n", id))
 	_card_title.add_theme_color_override("font_color", RPGData.rarity_color(maxi(rarity, 2)))
 
-	var kind := "消耗品" if str(it.get("cat", "")) == "cons" else RPGData.slot_name(str(it.get("slot", "")))
+	var cat := str(it.get("cat", "other"))
+	var kind := "消耗品"
+	if cat != "cons":
+		var slot_id := str(it.get("slot", ""))
+		kind = RPGData.slot_name(slot_id) if slot_id != "" else RPGData.category_name(cat)
 	_card_meta.text = "%s ｜ 持有 %d%s" % [kind, RPG.count_of(id), " ｜ 已装备" if RPG.is_equipped(id) else ""]
 
 	var lines: Array = []
@@ -616,17 +622,33 @@ func _show_card_at(id: String, pinned: bool, a: Rect2) -> void:
 	_fill_card(id)
 	_card.visible = true
 	_card.reset_size()
-	# 用合并最小尺寸定位：reset_size() 当帧拿到的 size 可能还是上一次的宽度，会算歪
-	var sz := _card.get_combined_minimum_size()
+
+	# 宽度锁死：中文长句会把 Label 的最小宽度撑得很大，卡片就变成一大块黑
+	var min_sz := _card.get_combined_minimum_size()
+	var sz := Vector2(CARD_W + 24.0, min_sz.y)
 	_card.size = sz
-	var px := a.position.x - sz.x - 10.0
-	if px < 726.0:
-		px = a.position.x + a.size.x + 10.0
-	if px + sz.x > 1246.0:
-		px = 1246.0 - sz.x
-	px = maxf(px, 726.0)
-	var py := clampf(a.position.y + a.size.y * 0.5 - sz.y * 0.5, 190.0, 700.0 - sz.y)
-	_card.position = Vector2(px, py)
+
+	# 位置策略：优先贴在被点格子的左右，绝不压住它；两侧都放不下才上下让位
+	var gap := 10.0
+	var left_x := a.position.x - sz.x - gap
+	var right_x := a.end.x + gap
+	var y := clampf(a.position.y + a.size.y * 0.5 - sz.y * 0.5, 188.0, 704.0 - sz.y)
+	var place: Vector2
+	if left_x >= 724.0:
+		place = Vector2(left_x, y)
+	elif right_x + sz.x <= 1248.0:
+		place = Vector2(right_x, y)
+	else:
+		var cx := clampf(a.position.x + a.size.x * 0.5 - sz.x * 0.5, 724.0, 1248.0 - sz.x)
+		var below := a.end.y + gap
+		var above := a.position.y - sz.y - gap
+		if below + sz.y <= 704.0:
+			place = Vector2(cx, below)
+		elif above >= 188.0:
+			place = Vector2(cx, above)
+		else:
+			place = Vector2(clampf(left_x, 724.0, 1248.0 - sz.x), y)
+	_card.position = place
 
 
 func _hide_card() -> void:

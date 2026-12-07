@@ -58,21 +58,35 @@ func _ready() -> void:
 		await _press(use_btn)
 	await _shot("06_used")
 
-	# 5) 关卡后悬停看提示态
-	var close_btn := _card_button(view, "关闭")
-	if close_btn != null:
-		await _press(close_btn)
-	var hs := _tiles(view)
-	if hs.size() > 1:
-		var hb := hs[1] as Button
-		Input.warp_mouse(hb.get_global_rect().position + hb.size * 0.5)
-		await _wait(0.15)
-		hb.mouse_entered.emit()
-		await _wait(0.25)
+	# 5) 回全部页签：逐格悬停，卡片不许压住被悬停的那一格
+	var all_tab := _tab_button(view, "全部")
+	if all_tab != null:
+		await _press(all_tab)
+	var card := _find_card(view)
+	var bad := 0
+	var total := 0
+	for t in _tiles(view):
+		var b := t as Button
+		total += 1
+		b.mouse_entered.emit()
+		await get_tree().process_frame
+		if card != null and card.visible and card.get_global_rect().intersects(b.get_global_rect()):
+			bad += 1
+			print("[click] 覆盖 tile=", b.get_global_rect(), " card=", card.get_global_rect())
+		b.mouse_exited.emit()
+	print("[click] 检查 ", total, " 格，覆盖 ", bad)
 	await _shot("07_tooltip")
 
 	print("[click] 完成，截图在 ", _dir)
 	get_tree().quit()
+
+
+## 找到道具卡节点（唯一的 z_index=200 PanelContainer）
+func _find_card(root: Node) -> PanelContainer:
+	for c in _all(root):
+		if c is PanelContainer and (c as PanelContainer).z_index == 200:
+			return c
+	return null
 
 
 # ---------------------------------------------------------------- 工具
