@@ -1,0 +1,99 @@
+{
+  "version": 1,
+  "note": "RPG 基础框架静态数据：五维属性 / 装备槽 / 物品表 / 段位阈值。图标缺失时 UI 自动回退为文字块。",
+  "stat_order": ["phy", "int", "cha", "alc", "mor"],
+  "stats": {
+    "phy": { "n": "体能", "cap": 950,  "color": "#e8443c", "icon": "res://art/rpg/stats/phy.png", "d": "扛得住多少事" },
+    "int": { "n": "智慧", "cap": 1100, "color": "#4a9fe8", "icon": "res://art/rpg/stats/int.png", "d": "看得穿多少局" },
+    "cha": { "n": "魅力", "cap": 1400, "color": "#d85ad8", "icon": "res://art/rpg/stats/cha.png", "d": "别人愿意听你说多久" },
+    "alc": { "n": "酒量", "cap": 1700, "color": "#e8b23a", "icon": "res://art/rpg/stats/alc.png", "d": "桌上能撑到第几轮" },
+    "mor": { "n": "道德", "cap": 700,  "color": "#4a8fe8", "icon": "res://art/rpg/stats/mor.png", "d": "底线还剩多少" }
+  },
+  "tiers": [
+    { "rank": "SSS", "min": 0.55, "color": "#ff5a4d" },
+    { "rank": "SS",  "min": 0.48, "color": "#ff8a4d" },
+    { "rank": "S",   "min": 0.34, "color": "#ffb03a" },
+    { "rank": "A",   "min": 0.26, "color": "#f0d05a" },
+    { "rank": "B",   "min": 0.18, "color": "#9fd66b" },
+    { "rank": "C",   "min": 0.10, "color": "#6ec6d6" },
+    { "rank": "D",   "min": 0.0,  "color": "#8a93a0" }
+  ],
+  "slots": [
+    { "id": "head",    "n": "头部", "x": 0,   "y": 0 },
+    { "id": "body",    "n": "衣服", "x": 0,   "y": 0 },
+    { "id": "hand",    "n": "手部", "x": 0,   "y": 0 },
+    { "id": "feet",    "n": "鞋子", "x": 0,   "y": 0 },
+    { "id": "acc",     "n": "配饰", "x": 0,   "y": 0 },
+    { "id": "vehicle", "n": "载具", "x": 0,   "y": 0 }
+  ],
+  "categories": [
+    { "id": "all",     "n": "全部" },
+    { "id": "head",    "n": "头部" },
+    { "id": "body",    "n": "衣服" },
+    { "id": "hand",    "n": "手部" },
+    { "id": "acc",     "n": "配饰" },
+    { "id": "feet",    "n": "鞋子" },
+    { "id": "vehicle", "n": "载具" },
+    { "id": "cons",    "n": "消耗品" },
+    { "id": "other",   "n": "其他" }
+  ],
+  "items": {
+    "helm_tactical": { "n": "战术头盔", "cat": "head", "slot": "head", "rarity": 3, "stack": 1,
+      "d": "旧时代警用装备，护得住要害。", "bonus": { "phy": 24 }, "icon": "res://art/rpg/items/helm_tactical.png" },
+    "visor_riot": { "n": "防暴面罩", "cat": "head", "slot": "head", "rarity": 2, "stack": 1,
+      "d": "碎玻璃砸上来也不眨眼。", "bonus": { "phy": 12 }, "icon": "res://art/rpg/items/visor_riot.png" },
+    "glasses_smart": { "n": "智能眼镜", "cat": "head", "slot": "head", "rarity": 4, "stack": 1,
+      "d": "把眼前的一切标成可计算的数据。", "bonus": { "int": 40 }, "icon": "res://art/rpg/items/glasses_smart.png" },
+
+    "jacket_worn": { "n": "旧夹克", "cat": "body", "slot": "body", "rarity": 1, "stack": 1,
+      "d": "穿了三年，袖口磨白。", "bonus": { "phy": 6 }, "icon": "res://art/rpg/items/jacket_worn.png" },
+    "vest_kevlar": { "n": "防刺马甲", "cat": "body", "slot": "body", "rarity": 3, "stack": 1,
+      "d": "替你挡过一次，没留疤。", "bonus": { "phy": 30 }, "icon": "res://art/rpg/items/vest_kevlar.png" },
+    "suit_tailor": { "n": "定制西装", "cat": "body", "slot": "body", "rarity": 4, "stack": 1,
+      "d": "谈判桌上，先赢一半。", "bonus": { "cha": 45 }, "icon": "res://art/rpg/items/suit_tailor.png" },
+
+    "gloves_work": { "n": "劳保手套", "cat": "hand", "slot": "hand", "rarity": 1, "stack": 1,
+      "d": "搬货留下的一层油味。", "bonus": { "phy": 5 }, "icon": "res://art/rpg/items/gloves_work.png" },
+    "wrap_hand": { "n": "缠手带", "cat": "hand", "slot": "hand", "rarity": 2, "stack": 1,
+      "d": "雷姐送的，出拳更稳。", "bonus": { "phy": 14 }, "icon": "res://art/rpg/items/wrap_hand.png" },
+    "exo_gauntlet": { "n": "机械外骨骼", "cat": "hand", "slot": "hand", "rarity": 5, "stack": 1,
+      "d": "上一世军工线流出的样品。", "bonus": { "phy": 60 }, "icon": "res://art/rpg/items/exo_gauntlet.png" },
+
+    "shoes_old": { "n": "旧跑鞋", "cat": "feet", "slot": "feet", "rarity": 1, "stack": 1,
+      "d": "跑出来的路。", "bonus": { "phy": 8 }, "icon": "res://art/rpg/items/shoes_old.png" },
+    "boots_tactical": { "n": "战术靴", "cat": "feet", "slot": "feet", "rarity": 3, "stack": 1,
+      "d": "踩在碎玻璃上没有声音。", "bonus": { "phy": 22 }, "icon": "res://art/rpg/items/boots_tactical.png" },
+    "shoes_mag": { "n": "磁力滑板鞋", "cat": "feet", "slot": "feet", "rarity": 4, "stack": 1,
+      "d": "过街天桥专用，落地无声。", "bonus": { "phy": 18, "cha": 10 }, "icon": "res://art/rpg/items/shoes_mag.png" },
+
+    "badge_old": { "n": "旧工牌", "cat": "acc", "slot": "acc", "rarity": 1, "stack": 1,
+      "d": "上一世没舍得扔。", "bonus": { "phy": 2 }, "icon": "res://art/rpg/items/badge_old.png" },
+    "notes_insider": { "n": "内幕笔记", "cat": "acc", "slot": "acc", "rarity": 3, "stack": 1,
+      "d": "记着几个风口。", "bonus": { "int": 35 }, "icon": "res://art/rpg/items/notes_insider.png" },
+    "watch_brand": { "n": "名牌腕表", "cat": "acc", "slot": "acc", "rarity": 4, "stack": 1,
+      "d": "别人先看表，再听你说话。", "bonus": { "cha": 50 }, "icon": "res://art/rpg/items/watch_brand.png" },
+    "coin_lucky": { "n": "幸运硬币", "cat": "acc", "slot": "acc", "rarity": 2, "stack": 1,
+      "d": "翻面就算数。", "bonus": { "mor": 15 }, "icon": "res://art/rpg/items/coin_lucky.png" },
+
+    "moto_used": { "n": "二手摩托", "cat": "vehicle", "slot": "vehicle", "rarity": 2, "stack": 1,
+      "d": "噪音大，但能穿巷子。", "bonus": { "phy": 10 }, "icon": "res://art/rpg/items/moto_used.png" },
+    "sedan_black": { "n": "黑色轿车", "cat": "vehicle", "slot": "vehicle", "rarity": 4, "stack": 1,
+      "d": "后排比驾驶座更重要。", "bonus": { "cha": 40 }, "icon": "res://art/rpg/items/sedan_black.png" },
+    "sports_mod": { "n": "改装跑车", "cat": "vehicle", "slot": "vehicle", "rarity": 5, "stack": 1,
+      "d": "江城夜里的一道灯。", "bonus": { "cha": 70, "phy": 10 }, "icon": "res://art/rpg/items/sports_mod.png" },
+
+    "drink_energy": { "n": "能量饮料", "cat": "cons", "slot": "", "rarity": 1, "stack": 99,
+      "d": "喝完三分钟不困。", "use": { "phy": 25 }, "icon": "res://art/rpg/items/drink_energy.png" },
+    "soup_sober": { "n": "醒酒汤", "cat": "cons", "slot": "", "rarity": 2, "stack": 99,
+      "d": "桌上第二轮的救命水。", "use": { "alc": 60 }, "icon": "res://art/rpg/items/soup_sober.png" },
+    "cigarette": { "n": "香烟", "cat": "cons", "slot": "", "rarity": 1, "stack": 99,
+      "d": "递一根，话就好说了。", "use": { "alc": 10, "mor": -5 }, "icon": "res://art/rpg/items/cigarette.png" },
+    "pill_pain": { "n": "止痛片", "cat": "cons", "slot": "", "rarity": 2, "stack": 99,
+      "d": "疼是信号，不是敌人。", "use": { "phy": 40 }, "icon": "res://art/rpg/items/pill_pain.png" },
+
+    "photo_old": { "n": "旧照片", "cat": "other", "slot": "", "rarity": 1, "stack": 1,
+      "d": "边角卷了，人脸还清楚。", "icon": "res://art/rpg/items/photo_old.png" },
+    "keys_ring": { "n": "钥匙串", "cat": "other", "slot": "", "rarity": 1, "stack": 1,
+      "d": "七把钥匙，只用得上两把。", "icon": "res://art/rpg/items/keys_ring.png" }
+  }
+}

@@ -125,6 +125,11 @@ func _build_ui() -> void:
 	b_panel.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/panel.tscn"))
 	box.add_child(b_panel)
 
+	var b_rpg := Button.new()
+	b_rpg.text = "角色 / 装备"
+	b_rpg.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/character.tscn"))
+	box.add_child(b_rpg)
+
 	var b_set := Button.new()
 	b_set.text = "设置"
 	b_set.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/settings.tscn"))
@@ -154,6 +159,7 @@ func _on_new_game() -> void:
 	GameState.reset()
 	GameState.node_id = GameData.start_node()
 	GameState.shot_index = 0
+	RPG.reset()
 	get_tree().change_scene_to_file("res://scenes/story.tscn")
 
 
