@@ -504,6 +504,11 @@ func _render_detail() -> void:
 
 	var kind := "消耗品" if str(it.get("cat", "")) == "cons" else RPGData.slot_name(str(it.get("slot", "")))
 	var count := RPG.count_of(_sel)
+	# 用光之后详情条自动收起，不留一个按了没反应的按钮
+	if count <= 0 and not RPG.is_equipped(_sel):
+		_sel = ""
+		_detail_bar.visible = false
+		return
 	_detail_meta.text = "%s ｜ %s ｜ 持有 %d" % [kind, str(it.get("d", "")), count]
 
 	var bonus: Dictionary = it.get("bonus", {})
