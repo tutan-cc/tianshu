@@ -12,9 +12,13 @@ var slots: Array = []
 var categories: Array = []
 var items: Dictionary = {}
 var loaded := false
+## 稀有度配色预先解析好：格子/卡片会高频取用，避免每次都解析一次十六进制字符串
+var _rarity_colors: Array[Color] = []
 
 
 func _ready() -> void:
+	for hex in RARITY_COLORS:
+		_rarity_colors.append(Color(hex))
 	load_data()
 
 
@@ -93,6 +97,8 @@ func tier_for(ratio: float) -> Dictionary:
 
 func rarity_color(rarity: int) -> Color:
 	var idx := clampi(rarity - 1, 0, RARITY_COLORS.size() - 1)
+	if idx < _rarity_colors.size():
+		return _rarity_colors[idx]
 	return Color(RARITY_COLORS[idx])
 
 

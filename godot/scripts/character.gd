@@ -205,6 +205,7 @@ func _build_attrs() -> void:
 
 func _render_stats() -> void:
 	for c in _stat_box.get_children():
+		_stat_box.remove_child(c)
 		c.queue_free()
 	for sid in RPGData.stat_order:
 		var id := str(sid)
@@ -290,6 +291,7 @@ func _build_doll() -> void:
 
 func _render_slots() -> void:
 	for c in _slot_layer.get_children():
+		_slot_layer.remove_child(c)
 		c.queue_free()
 	for s in RPGData.slots:
 		var sid := str(s.get("id", ""))
@@ -361,6 +363,7 @@ func _build_items() -> void:
 
 func _render_tabs() -> void:
 	for c in _tabs.get_children():
+		_tabs.remove_child(c)
 		c.queue_free()
 	for c in RPGData.categories:
 		var cid := str(c.get("id", ""))
@@ -392,9 +395,16 @@ func _on_cat(cid: String) -> void:
 
 
 func _render_grid() -> void:
+	# 先摘出容器再排队删除：queue_free 只安排帧末释放，旧格子本帧仍会参与网格布局
 	for c in _grid.get_children():
+		_grid.remove_child(c)
 		c.queue_free()
-	var entries := RPG.entries_in(_cat)
+	var entries: Array = []
+	for e in RPG.entries_in(_cat):
+		var id := str(e.get("id", ""))
+		if not RPGData.has_item(id) or int(e.get("n", 0)) <= 0:
+			continue
+		entries.append(e)
 	for e in entries:
 		_grid.add_child(_make_tile(e))
 	var pad := maxi(0, MIN_CELLS - entries.size())
@@ -525,9 +535,12 @@ func _build_card() -> void:
 
 
 func _fill_card(id: String) -> void:
+	# 同理：旧按钮若还挂在容器里，会被算进卡片的最小高度，卡片会莫名变高
 	for c in _card_icon.get_children():
+		_card_icon.remove_child(c)
 		c.queue_free()
 	for c in _card_actions.get_children():
+		_card_actions.remove_child(c)
 		c.queue_free()
 	if id == "" or not RPGData.has_item(id):
 		return
@@ -879,6 +892,51 @@ func _auto_test() -> void:
 	print("[rpg-test] roundtrip base_phy=", RPG.stat_base("phy"), " expect=", hp,
 		" equip=", RPG.equipment, " bag=", RPG.inventory.size())
 	if RPG.stat_base("phy") != hp:
+		ok = false
+
+	# 堆叠上限：初始档里已有 6 瓶，再给 130 个必须拆成多堆，单堆不许超过 99
+	RPG.reset()
+	var energy_before := RPG.count_of("drink_energy")
+	RPG.add_item("drink_energy", 130)
+	var stacks_ok := true
+	var total := 0
+	for e in RPG.inventory:
+		if str(e.get("id", "")) == "drink_energy":
+			total += int(e.get("n", 0))
+			if int(e.get("n", 0)) > 99:
+				stacks_ok = false
+	print("[rpg-test] stack 上限: total=", total, " expect=", energy_before + 130, " 单堆均<=99: ", stacks_ok)
+	if total != energy_before + 130 or not stacks_ok:
+		ok = false
+
+	# 无效数量：不给东西、不发信号、返回 false
+	var before := RPG.count_of("cigarette")
+	var zero_ok := not RPG.add_item("cigarette", 0)
+	var neg_ok := not RPG.remove_item("cigarette", -2)
+	print("[rpg-test] add_item(0)=", not zero_ok, " remove_item(-2)=", not neg_ok, " 持有 ", before, " -> ", RPG.count_of("cigarette"))
+	if not zero_ok or not neg_ok or RPG.count_of("cigarette") != before:
+		ok = false
+
+	# 读档校验：未知槽位 / 槽位与物品不符 / 物品不在背包里的装备，都要被丢掉
+	var dirty := RPG.to_dict()
+	dirty["equipment"] = {
+		"head": "helm_tactical",      # 合法
+		"bogus": "watch_brand",       # 槽位没声明过
+		"hand": "watch_brand",        # 物品的 slot 是 acc，与键不符
+		"acc": "exo_gauntlet",        # 物品不在背包里
+	}
+	dirty["inventory"] = [
+		{ "id": "helm_tactical", "n": 1, "new": false },
+		{ "id": "drink_energy", "n": 250, "new": false },  # 超上限，应拆开
+		{ "id": "cigarette", "n": 0, "new": false },       # 脏条目，应丢弃
+		{ "id": "no_such_item", "n": 3, "new": false },    # 未知物品，应丢弃
+	]
+	RPG.from_dict(dirty)
+	var eq_ok := RPG.equipment.size() == 1 and str(RPG.equipment.get("head", "")) == "helm_tactical"
+	var inv_ok := RPG.count_of("drink_energy") == 250 and RPG.count_of("cigarette") == 0
+	print("[rpg-test] 读档校验 equipment=", RPG.equipment, " energy=", RPG.count_of("drink_energy"),
+		" cigarette=", RPG.count_of("cigarette"), " 条目数=", RPG.inventory.size())
+	if not eq_ok or not inv_ok:
 		ok = false
 
 	print("[rpg-test] RESULT = ", "PASS" if ok else "FAIL")

@@ -124,6 +124,8 @@ func stat_rank(id: String) -> Dictionary:
 
 
 func add_stat(id: String, amount: int) -> void:
+	if not RPGData.stats.has(id):
+		return  # 未知属性不写进存档，避免读档时丢失
 	base_stats[id] = clampi(stat_base(id) + amount, 0, stat_cap(id))
 	changed.emit()
 
@@ -193,13 +195,29 @@ func _add_entry(id: String, n: int, mark_new: bool) -> void:
 	if not RPGData.has_item(id) or n <= 0:
 		return
 	var stack_max := int(RPGData.item(id).get("stack", 99))
-	var idx := _find_entry(id)
-	if idx >= 0 and int(inventory[idx].get("n", 0)) < stack_max:
-		inventory[idx]["n"] = int(inventory[idx]["n"]) + n
+	if stack_max <= 0:
+		stack_max = 1
+	var remaining := n
+	# 先填满已有的未满堆叠（不越过 stack 上限）
+	for i in inventory.size():
+		if remaining <= 0:
+			break
+		var entry: Dictionary = inventory[i]
+		if str(entry.get("id", "")) != id:
+			continue
+		var current := int(entry.get("n", 0))
+		if current >= stack_max:
+			continue
+		var add_n := mini(remaining, stack_max - current)
+		entry["n"] = current + add_n
 		if mark_new:
-			inventory[idx]["new"] = true
-		return
-	inventory.append({ "id": id, "n": n, "new": mark_new })
+			entry["new"] = true
+		remaining -= add_n
+	# 剩下的数量拆成新的堆叠
+	while remaining > 0:
+		var add_n := mini(remaining, stack_max)
+		inventory.append({ "id": id, "n": add_n, "new": mark_new })
+		remaining -= add_n
 
 
 func _consume_one(id: String) -> void:
@@ -212,7 +230,7 @@ func _consume_one(id: String) -> void:
 
 
 func add_item(id: String, n: int = 1) -> bool:
-	if not RPGData.has_item(id):
+	if n <= 0 or not RPGData.has_item(id):
 		return false
 	_add_entry(id, n, true)
 	changed.emit()
@@ -220,10 +238,39 @@ func add_item(id: String, n: int = 1) -> bool:
 
 
 func remove_item(id: String, n: int = 1) -> bool:
-	if count_of(id) < n:
+	if n <= 0:
 		return false
-	for _i in n:
-		_consume_one(id)
+	var matched_indices: Array = []
+	var matched_counts: Array = []
+	var total := 0
+	# 一次遍历收集可移除的堆叠；数量不足时不动背包
+	for i in inventory.size():
+		var entry: Dictionary = inventory[i]
+		if str(entry.get("id", "")) != id:
+			continue
+		var current := int(entry.get("n", 0))
+		if current <= 0:
+			continue
+		matched_indices.append(i)
+		matched_counts.append(current)
+		total += current
+	if total < n:
+		return false
+	var remaining := n
+	var removed_entries := 0
+	# 按原有顺序从前往后移除（索引随删除前移，用 removed_entries 补偿）
+	for i in matched_indices.size():
+		if remaining <= 0:
+			break
+		var idx := int(matched_indices[i]) - removed_entries
+		var current := int(matched_counts[i])
+		var remove_n := mini(remaining, current)
+		if remove_n >= current:
+			inventory.remove_at(idx)
+			removed_entries += 1
+		else:
+			inventory[idx]["n"] = current - remove_n
+		remaining -= remove_n
 	changed.emit()
 	return true
 
@@ -236,7 +283,10 @@ func use_item(id: String) -> bool:
 		return false
 	_consume_one(id)
 	for k in use.keys():
-		base_stats[k] = clampi(stat_base(str(k)) + int(use[k]), 0, stat_cap(str(k)))
+		var sid := str(k)
+		if not RPGData.stats.has(sid):
+			continue  # 数据里写错的属性名直接忽略，不写进存档
+		base_stats[sid] = clampi(stat_base(sid) + int(use[k]), 0, stat_cap(sid))
 	changed.emit()
 	return true
 
@@ -273,21 +323,46 @@ func to_dict() -> Dictionary:
 func from_dict(d: Dictionary) -> void:
 	_seeded = true
 	base_stats = {}
+	var base_in: Variant = d.get("base", {})
+	var base: Dictionary = base_in if base_in is Dictionary else {}
 	for k in RPGData.stat_order:
-		base_stats[str(k)] = int((d.get("base", {}) as Dictionary).get(k, SEED_STATS.get(k, 0)))
-	equipment = {}
-	var eq: Dictionary = d.get("equipment", {})
-	for k in eq.keys():
-		if RPGData.has_item(str(eq[k])):
-			equipment[str(k)] = str(eq[k])
+		base_stats[str(k)] = int(base.get(k, SEED_STATS.get(k, 0)))
+
+	# 背包先重建：装备是背包里的引用，后面的校验要用到它
 	inventory = []
-	var inv: Array = d.get("inventory", [])
+	var inv_in: Variant = d.get("inventory", [])
+	var inv: Array = inv_in if inv_in is Array else []
 	for e in inv:
-		if e is Dictionary and RPGData.has_item(str(e.get("id", ""))):
-			inventory.append({
-				"id": str(e["id"]),
-				"n": int(e.get("n", 1)),
-				"new": bool(e.get("new", false)),
-			})
-	_last_game = (d.get("last_game", {}) as Dictionary).duplicate(true)
+		if not (e is Dictionary):
+			continue
+		var item_id := str(e.get("id", ""))
+		if not RPGData.has_item(item_id):
+			continue
+		var stack := maxi(1, int(RPGData.item(item_id).get("stack", 99)))
+		var remaining := int(e.get("n", 1))
+		while remaining > 0:  # n<=0 的脏条目在这里被丢掉；超上限的按 stack 拆开
+			var count := mini(remaining, stack)
+			inventory.append({ "id": item_id, "n": count, "new": bool(e.get("new", false)) })
+			remaining -= count
+
+	equipment = {}
+	var eq_in: Variant = d.get("equipment", {})
+	var eq: Dictionary = eq_in if eq_in is Dictionary else {}
+	var known_slots := RPGData.slot_ids()
+	for k in eq.keys():
+		var slot := str(k)
+		var item_id := str(eq[k])
+		# 槽位必须是声明过的、物品的 slot 必须与键一致、物品必须真的在背包里
+		if not known_slots.has(slot) or not RPGData.has_item(item_id):
+			continue
+		if str(RPGData.item(item_id).get("slot", "")) != slot:
+			continue
+		if count_of(item_id) <= 0:
+			continue
+		equipment[slot] = item_id
+
+	_last_game = {}
+	var lg_in: Variant = d.get("last_game", {})
+	if lg_in is Dictionary:
+		_last_game = (lg_in as Dictionary).duplicate(true)
 	changed.emit()
