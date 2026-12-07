@@ -1,6 +1,6 @@
 [gd_scene load_steps=2 format=3]
 
-[ext_resource type="Script" path="res://scripts/map3d.gd" id="1_map3d"]
+[ext_resource type="Script" path="res://mountain_city/map.gd" id="1"]
 
-[node name="Map3D" type="Node3D"]
-script = ExtResource("1_map3d")
+[node name="MountainCity" type="Node3D"]
+script = ExtResource("1")
