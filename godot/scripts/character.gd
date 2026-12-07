@@ -212,9 +212,9 @@ func _render_stats() -> void:
 		var rank: Dictionary = RPG.stat_rank(id)
 
 		_icon_block(row, str(info.get("icon", "")), str(info.get("n", id)).substr(0, 1),
-			Vector2(20, 17), Vector2(36, 36), Color(str(info.get("color", "#ffffff"))), 15)
+			Vector2(18, 14), Vector2(40, 40), Color(str(info.get("color", "#ffffff"))), 16, 1.22)
 
-		_mk_label(row, str(info.get("n", id)), Vector2(66, 14), Vector2(80, 22), 16, C_TEXT)
+		_mk_label(row, str(info.get("n", id)), Vector2(68, 14), Vector2(80, 22), 16, C_TEXT)
 
 		var total := RPG.stat_total(id)
 		var bonus := RPG.stat_bonus(id)
@@ -719,7 +719,7 @@ static func _glow_texture() -> Texture2D:
 
 ## 图标块：优先加载贴图，缺失时回退成“色块 + 首字”，保证没有素材也能看清
 func _icon_block(parent: Control, icon_path: String, fallback: String, pos: Vector2, sz: Vector2,
-		tint: Color, fs: int = 14) -> void:
+		tint: Color, fs: int = 14, brighten: float = 1.0) -> void:
 	var glow := TextureRect.new()
 	glow.texture = _glow_texture()
 	glow.position = pos
@@ -737,6 +737,7 @@ func _icon_block(parent: Control, icon_path: String, fallback: String, pos: Vect
 		tr.texture = load(icon_path) as Texture2D
 		tr.position = pos
 		tr.size = sz
+		tr.modulate = Color(brighten, brighten, brighten, 1.0)
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		parent.add_child(tr)
 		return
