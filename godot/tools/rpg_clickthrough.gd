@@ -1,7 +1,7 @@
 extends Control
 ## 交互点测：真的去 emit 按钮的 pressed 信号，把装备页走一遍并逐步截图。
 ## 用法：TIANSHU_SHOT_DIR=D:\tmp\click  godot --path . res://tools/rpg_clickthrough.tscn
-## 覆盖：点道具弹卡 → 装备 → 切分类 → 使用消耗品 → 卸下 → 悬停提示
+## 覆盖：点道具=直接穿戴 → 卡里卸下 → 切分类 → 使用消耗品 → 悬停提示
 
 var _dir := ""
 
@@ -17,35 +17,38 @@ func _ready() -> void:
 	await _wait(0.5)
 	await _shot("01_open")
 
-	# 1) 点一个“可装备且当前未装备”的格子
+	# 1) 点一个可装备且未装备的物品：应当立刻穿到身上
+	var target := ""
 	var idx := 0
-	var guard := 0
-	while guard < 40:
-		guard += 1
-		var tiles := _tiles(view)
-		if idx >= tiles.size():
+	var entries := RPG.entries_in("all")
+	for i in entries.size():
+		var id := str(entries[i].get("id", ""))
+		if str(RPGData.item(id).get("slot", "")) != "" and not RPG.is_equipped(id):
+			target = id
+			idx = i
 			break
+	print("[click] 目标物品=", target, " index=", idx)
+	var tiles := _tiles(view)
+	if idx < tiles.size():
 		await _press(tiles[idx])
-		if _card_button(view, "装备") != null:
-			break
-		idx += 1
-	await _shot("02_select")
+	print("[click] 点击后 equipped=", RPG.is_equipped(target), " equipment=", RPG.equipment,
+		" 体能=", RPG.stat_total("phy"))
+	await _shot("02_wear_on_click")
 
-	# 2) 装备它
-	print("[click] 装备前 equipment=", RPG.equipment, " 体能=", RPG.stat_total("phy"))
-	var equip_btn := _card_button(view, "装备")
-	if equip_btn != null:
-		await _press(equip_btn)
-	print("[click] 装备后 equipment=", RPG.equipment, " 体能=", RPG.stat_total("phy"))
-	await _shot("03_equipped")
+	# 2) 卡片上应该出现「卸下」
+	var off := _card_button(view, "卸下")
+	if off != null:
+		await _press(off)
+	print("[click] 卸下后 equipped=", RPG.is_equipped(target), " equipment=", RPG.equipment)
+	await _shot("03_unequip")
 
-	# 3) 切到消耗品分类
+	# 3) 切消耗品页签
 	var tab := _tab_button(view, "消耗品")
 	if tab != null:
 		await _press(tab)
 	await _shot("04_tab_consumable")
 
-	# 4) 打开第一个消耗品并使用
+	# 4) 点第一个消耗品（只弹卡，不自动用），再按「使用」
 	var ctiles := _tiles(view)
 	if ctiles.size() > 0:
 		await _press(ctiles[0])
@@ -55,39 +58,18 @@ func _ready() -> void:
 		await _press(use_btn)
 	await _shot("06_used")
 
-	# 5) 回全部页签，找到带“卸下”的那件并卸下
-	var all_tab := _tab_button(view, "全部")
-	if all_tab != null:
-		await _press(all_tab)
-	var j := 0
-	guard = 0
-	while guard < 40:
-		guard += 1
-		var tiles2 := _tiles(view)
-		if j >= tiles2.size():
-			break
-		await _press(tiles2[j])
-		if _card_button(view, "卸下") != null:
-			break
-		j += 1
-	var off_btn := _card_button(view, "卸下")
-	if off_btn != null:
-		await _press(off_btn)
-	print("[click] 卸下后 equipment=", RPG.equipment, " 体能=", RPG.stat_total("phy"))
-	await _shot("07_unequipped")
-
-	# 6) 关掉卡片，再悬停一格看提示态（没有按钮）
+	# 5) 关卡后悬停看提示态
 	var close_btn := _card_button(view, "关闭")
 	if close_btn != null:
 		await _press(close_btn)
 	var hs := _tiles(view)
-	if hs.size() > 3:
-		var hb := hs[3] as Button
+	if hs.size() > 1:
+		var hb := hs[1] as Button
 		Input.warp_mouse(hb.get_global_rect().position + hb.size * 0.5)
 		await _wait(0.15)
 		hb.mouse_entered.emit()
 		await _wait(0.25)
-	await _shot("08_tooltip")
+	await _shot("07_tooltip")
 
 	print("[click] 完成，截图在 ", _dir)
 	get_tree().quit()
@@ -102,7 +84,7 @@ func _wait(s: float) -> void:
 func _press(btn: Button) -> void:
 	btn.pressed.emit()
 	await get_tree().process_frame
-	await get_tree().create_timer(0.12).timeout
+	await get_tree().create_timer(0.15).timeout
 
 
 func _shot(name: String) -> void:
@@ -138,7 +120,7 @@ func _find_grid(n: Node) -> GridContainer:
 func _card_button(root: Node, text: String) -> Button:
 	for c in _all(root):
 		if c is Button and str((c as Button).text) == text and (c as Button).is_visible_in_tree():
-			if (c as Button).global_position.y > 80.0 and (c as Button).global_position.y < 640.0:
+			if (c as Button).global_position.y > 190.0 and (c as Button).global_position.y < 640.0:
 				return c
 	return null
 

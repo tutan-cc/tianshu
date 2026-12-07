@@ -13,6 +13,8 @@ const C_MUTED := Color(0.53, 0.57, 0.62)
 const C_DIM := Color(0.35, 0.38, 0.42)
 ## 格子底色贴近生成图标的背景色，让图标方块和格子融在一起
 const C_TILE := Color(0.145, 0.155, 0.175)
+## 属性长条统一用这一支柔和的灰绿（不按属性分色）
+const C_BAR := Color(0.549, 0.655, 0.616)
 
 const NAV := [
 	{ "n": "地图", "scene": "res://scenes/map2d.tscn" },
@@ -209,39 +211,42 @@ func _render_stats() -> void:
 		_stat_box.add_child(row)
 
 		var info: Dictionary = RPGData.stats.get(id, {})
-		var rank: Dictionary = RPG.stat_rank(id)
 
 		_icon_block(row, str(info.get("icon", "")), str(info.get("n", id)).substr(0, 1),
 			Vector2(18, 14), Vector2(40, 40), Color(str(info.get("color", "#ffffff"))), 16, 1.22)
 
-		_mk_label(row, str(info.get("n", id)), Vector2(68, 14), Vector2(80, 22), 16, C_TEXT)
+		_mk_label(row, str(info.get("n", id)), Vector2(66, 16), Vector2(68, 22), 16, C_TEXT)
 
-		var total := RPG.stat_total(id)
-		var bonus := RPG.stat_bonus(id)
-		var val := _mk_label(row, str(total), Vector2(126, 10), Vector2(76, 26), 20, C_TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
-		val.add_theme_color_override("font_color", Color(0.96, 0.97, 0.98))
-		if bonus != 0:
-			_mk_label(row, "%s%d" % ["+" if bonus > 0 else "", bonus], Vector2(126, 40), Vector2(76, 14), 10,
-				Color(0.45, 0.78, 0.5) if bonus > 0 else Color(0.78, 0.45, 0.45), HORIZONTAL_ALIGNMENT_RIGHT)
-
+		# 电量式长条：整段只有一个柔和色，后面跟数字；不分属性色、不显示段位
 		var bar := ProgressBar.new()
-		bar.position = Vector2(210, 22)
-		bar.size = Vector2(78, 8)
+		bar.position = Vector2(140, 26)
+		bar.size = Vector2(156, 10)
 		bar.max_value = 1.0
-		bar.value = float(rank["ratio"])
+		bar.value = RPG.stat_ratio(id)
 		bar.show_percentage = false
 		bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+
 		var bar_bg := StyleBoxFlat.new()
-		bar_bg.bg_color = Color(0.18, 0.19, 0.22)
-		bar_bg.set_corner_radius_all(4)
+		bar_bg.bg_color = Color(0.150, 0.160, 0.180)
+		bar_bg.set_corner_radius_all(5)
+		bar_bg.set_border_width_all(1)
+		bar_bg.border_color = Color(0.205, 0.215, 0.240)
+
 		var bar_fill := StyleBoxFlat.new()
-		bar_fill.bg_color = RPGData.stat_color(id)
-		bar_fill.set_corner_radius_all(4)
+		bar_fill.bg_color = C_BAR
+		bar_fill.set_corner_radius_all(5)
+
 		bar.add_theme_stylebox_override("background", bar_bg)
 		bar.add_theme_stylebox_override("fill", bar_fill)
 		row.add_child(bar)
 
-		_mk_label(row, str(rank["rank"]), Vector2(298, 12), Vector2(48, 26), 20, rank["color"], HORIZONTAL_ALIGNMENT_RIGHT)
+		_mk_label(row, str(RPG.stat_total(id)), Vector2(304, 8), Vector2(46, 26), 20,
+			Color(0.94, 0.95, 0.96), HORIZONTAL_ALIGNMENT_RIGHT)
+
+		var bonus := RPG.stat_bonus(id)
+		if bonus != 0:
+			_mk_label(row, "%s%d" % ["+" if bonus > 0 else "", bonus], Vector2(304, 38), Vector2(46, 14), 10,
+				Color(0.58, 0.63, 0.60), HORIZONTAL_ALIGNMENT_RIGHT)
 
 
 # ---------------------------------------------------------------- 中：人物 + 槽位
@@ -598,16 +603,22 @@ func _card_button(text: String, cb: Callable) -> Button:
 
 
 func _show_card(id: String, pinned: bool, anchor: Control) -> void:
-	if id == "" or not RPGData.has_item(id) or anchor == null or not is_instance_valid(anchor):
+	if anchor == null or not is_instance_valid(anchor):
+		return
+	_show_card_at(id, pinned, anchor.get_global_rect())
+
+
+func _show_card_at(id: String, pinned: bool, a: Rect2) -> void:
+	if id == "" or not RPGData.has_item(id):
 		return
 	_card_item = id
 	_card_pinned = pinned
 	_fill_card(id)
 	_card.visible = true
 	_card.reset_size()
-
-	var sz := _card.size
-	var a := anchor.get_global_rect()
+	# 用合并最小尺寸定位：reset_size() 当帧拿到的 size 可能还是上一次的宽度，会算歪
+	var sz := _card.get_combined_minimum_size()
+	_card.size = sz
 	var px := a.position.x - sz.x - 10.0
 	if px < 726.0:
 		px = a.position.x + a.size.x + 10.0
@@ -637,10 +648,17 @@ func _unhover_item() -> void:
 	_hide_timer.start()
 
 
+## 点一下就直接穿戴（可装备且当前未装备时）；消耗品只弹卡不触发
 func _click_item(id: String, anchor: Control) -> void:
 	if _hide_timer != null:
 		_hide_timer.stop()
-	_show_card(id, true, anchor)
+	var rect := anchor.get_global_rect()
+	var it: Dictionary = RPGData.item(id)
+	var slot := str(it.get("slot", ""))
+	if slot != "" and not RPG.is_equipped(id):
+		if RPG.equip(id):
+			Toast.notify("已装备　%s" % str(it.get("n", id)))
+	_show_card_at(id, true, rect)
 	_render_grid()   # 让选中格的亮边跟着走
 
 
