@@ -1,7 +1,7 @@
 extends Control
 ## 角色 / 装备 / 道具 界面：参考《重生二》装备页的三栏布局
-## 左：五维属性（数值 + 条 + 段位）｜中：人形立绘 + 六个装备槽｜右：道具格（分类页签 / 堆叠 / 新 / 已装备）
-## 底部：选中道具的详情与操作（装备 / 卸下 / 使用）
+## 左：五维属性（图标 + 数值 + 条 + 段位）｜中：人物立绘 + 六个装备槽｜右：道具格
+## 点/悬停道具 → 贴着格子弹出「道具卡」，装备 / 卸下 / 使用 / 关闭都在卡里（不再有底部详情条）
 ## 逻辑全在 RPG（状态）与 RPGData（数据）里，这里只负责画和转发操作。
 
 const C_BG := Color(0.043, 0.047, 0.055)
@@ -11,7 +11,7 @@ const C_BORDER := Color(0.165, 0.185, 0.215)
 const C_TEXT := Color(0.91, 0.93, 0.95)
 const C_MUTED := Color(0.53, 0.57, 0.62)
 const C_DIM := Color(0.35, 0.38, 0.42)
-## 格子底色贴近生成图标的背景色（#262a30），让图标方块和格子融在一起
+## 格子底色贴近生成图标的背景色，让图标方块和格子融在一起
 const C_TILE := Color(0.145, 0.155, 0.175)
 
 const NAV := [
@@ -28,55 +28,38 @@ const CELL := 74
 const GAP := 8
 const MIN_CELLS := 30
 
+## 人物立绘
+const DOLL_PNG := "res://art/rpg/paperdoll.png"
+const DOLL_HEIGHT := 430.0
+const SLOT_SIZE := 56
+
+## 槽位锚点：相对立绘矩形（x/y 为像素偏移），按立绘实测的人体比例摆放
+const SLOT_OFFSET := {
+	"head": Vector2(-58, 4),
+	"hand": Vector2(-58, 187),
+	"feet": Vector2(-58, 389),
+	"vehicle": Vector2(186, 2),
+	"body": Vector2(186, 112),
+	"acc": Vector2(186, 205),
+}
+
 var _cat := "all"
-var _sel := ""
 
 var _stat_box: VBoxContainer
 var _grid: GridContainer
 var _tabs: HBoxContainer
 var _slot_layer: Control
-var _detail_bar: Panel
-var _detail_icon: Control
-var _detail_name: Label
-var _detail_meta: Label
-var _detail_bonus: Label
-var _detail_actions: HBoxContainer
-var _tip: PanelContainer
-var _tip_title: Label
-var _tip_meta: Label
-var _tip_body: Label
+var _doll_rect := Rect2()
 
-
-# ---------------------------------------------------------------- 人形剪影
-
-class Doll extends Control:
-	func _draw() -> void:
-		var cx := size.x * 0.5
-		var body := Color(0.205, 0.225, 0.26)
-		var edge := Color(0.27, 0.30, 0.345)
-		# 头
-		draw_circle(Vector2(cx, 24), 22, body)
-		draw_arc(Vector2(cx, 24), 22, 0, TAU, 48, edge, 1.5)
-		# 脖子
-		draw_rect(Rect2(cx - 6, 44, 12, 16), body)
-		# 躯干
-		var torso := PackedVector2Array([
-			Vector2(cx - 30, 58), Vector2(cx + 30, 58),
-			Vector2(cx + 24, 170), Vector2(cx - 24, 170),
-		])
-		draw_colored_polygon(torso, body)
-		draw_polyline(PackedVector2Array([torso[0], torso[1], torso[2], torso[3], torso[0]]), edge, 1.5)
-		# 髋
-		draw_rect(Rect2(cx - 24, 166, 48, 22), body)
-		# 手臂
-		draw_rect(Rect2(cx - 45, 64, 14, 96), body)
-		draw_rect(Rect2(cx + 31, 64, 14, 96), body)
-		# 腿
-		draw_rect(Rect2(cx - 22, 186, 18, 100), body)
-		draw_rect(Rect2(cx + 4, 186, 18, 100), body)
-		# 脚
-		draw_rect(Rect2(cx - 24, 286, 22, 10), body)
-		draw_rect(Rect2(cx + 2, 286, 22, 10), body)
+var _card: PanelContainer
+var _card_icon: Control
+var _card_title: Label
+var _card_meta: Label
+var _card_body: Label
+var _card_actions: HBoxContainer
+var _card_item := ""
+var _card_pinned := false
+var _hide_timer: Timer
 
 
 # ---------------------------------------------------------------- 生命周期
@@ -87,15 +70,14 @@ func _ready() -> void:
 	_build_attrs()
 	_build_doll()
 	_build_items()
-	_build_detail()
-	_build_tooltip()
+	_build_card()
 	RPG.changed.connect(_refresh)
 	_refresh()
 	if OS.get_environment("TIANSHU_RPG_TEST") == "1":
 		_auto_test()
 		return
 	if OS.get_environment("TIANSHU_SHOT") != "":
-		_select("exo_gauntlet")
+		_click_item_by_id("exo_gauntlet")
 		_shot_and_quit()
 
 
@@ -106,7 +88,6 @@ func _build_base() -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
-	# 背景图（可选，缺失就纯色）
 	var bg_path := "res://art/rpg/bg_equip.png"
 	if ResourceLoader.exists(bg_path):
 		var tex := TextureRect.new()
@@ -230,9 +211,8 @@ func _render_stats() -> void:
 		var info: Dictionary = RPGData.stats.get(id, {})
 		var rank: Dictionary = RPG.stat_rank(id)
 
-		# 图标（有图用图，没图用属性名首字）
 		_icon_block(row, str(info.get("icon", "")), str(info.get("n", id)).substr(0, 1),
-			Vector2(22, 18), Vector2(34, 34), Color(str(info.get("color", "#ffffff"))), 15)
+			Vector2(20, 17), Vector2(36, 36), Color(str(info.get("color", "#ffffff"))), 15)
 
 		_mk_label(row, str(info.get("n", id)), Vector2(66, 14), Vector2(80, 22), 16, C_TEXT)
 
@@ -244,7 +224,6 @@ func _render_stats() -> void:
 			_mk_label(row, "%s%d" % ["+" if bonus > 0 else "", bonus], Vector2(126, 40), Vector2(76, 14), 10,
 				Color(0.45, 0.78, 0.5) if bonus > 0 else Color(0.78, 0.45, 0.45), HORIZONTAL_ALIGNMENT_RIGHT)
 
-		# 进度条
 		var bar := ProgressBar.new()
 		bar.position = Vector2(210, 22)
 		bar.size = Vector2(78, 8)
@@ -265,7 +244,7 @@ func _render_stats() -> void:
 		_mk_label(row, str(rank["rank"]), Vector2(298, 12), Vector2(48, 26), 20, rank["color"], HORIZONTAL_ALIGNMENT_RIGHT)
 
 
-# ---------------------------------------------------------------- 中：人形 + 槽位
+# ---------------------------------------------------------------- 中：人物 + 槽位
 
 func _build_doll() -> void:
 	var area := Control.new()
@@ -274,28 +253,32 @@ func _build_doll() -> void:
 	area.mouse_filter = Control.MOUSE_FILTER_PASS
 	add_child(area)
 
-	var doll := Doll.new()
-	doll.position = Vector2(85, 70)
-	doll.size = Vector2(150, 300)
-	doll.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	doll.modulate = Color(1, 1, 1, 0.9)
-	area.add_child(doll)
+	var draw_w := DOLL_HEIGHT * 0.42
+	var pos := Vector2((area.size.x - draw_w) * 0.5, 24.0)
+	_doll_rect = Rect2(pos, Vector2(draw_w, DOLL_HEIGHT))
+
+	if ResourceLoader.exists(DOLL_PNG):
+		var tr := TextureRect.new()
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.texture = load(DOLL_PNG) as Texture2D
+		tr.position = pos
+		tr.size = _doll_rect.size
+		tr.modulate = Color(0.55, 0.58, 0.63, 0.92)
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		area.add_child(tr)
+	else:
+		var doll := Doll.new()
+		doll.position = pos
+		doll.size = _doll_rect.size
+		doll.modulate = Color(1, 1, 1, 0.9)
+		doll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		area.add_child(doll)
 
 	_slot_layer = Control.new()
-	_slot_layer.size = Vector2(320, 480)
+	_slot_layer.size = area.size
 	_slot_layer.mouse_filter = Control.MOUSE_FILTER_PASS
 	area.add_child(_slot_layer)
-
-
-const SLOT_POS := {
-	"head": Vector2(120, 24),
-	"body": Vector2(196, 130),
-	"hand": Vector2(24, 236),
-	"acc": Vector2(196, 236),
-	"feet": Vector2(120, 360),
-	"vehicle": Vector2(24, 24),
-}
-const SLOT_SIZE := 56
 
 
 func _render_slots() -> void:
@@ -303,8 +286,10 @@ func _render_slots() -> void:
 		c.queue_free()
 	for s in RPGData.slots:
 		var sid := str(s.get("id", ""))
-		var pos: Vector2 = SLOT_POS.get(sid, Vector2.ZERO)
+		var off: Vector2 = SLOT_OFFSET.get(sid, Vector2.ZERO)
+		var pos := _doll_rect.position + off
 		var equipped := RPG.equipped_in(sid)
+
 		var btn := Button.new()
 		btn.flat = true
 		btn.position = pos
@@ -312,8 +297,7 @@ func _render_slots() -> void:
 		btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 		_slot_layer.add_child(btn)
 
-		var bg := _mk_panel(btn, Vector2.ZERO, Vector2(SLOT_SIZE, SLOT_SIZE),
-			C_TILE, 3,
+		var bg := _mk_panel(btn, Vector2.ZERO, Vector2(SLOT_SIZE, SLOT_SIZE), C_TILE, 3,
 			Color(0.28, 0.31, 0.36) if equipped == "" else Color(0.45, 0.48, 0.55), 1)
 		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 
@@ -324,21 +308,21 @@ func _render_slots() -> void:
 		else:
 			_mk_label(btn, str(s.get("n", sid)), Vector2(0, 16), Vector2(SLOT_SIZE, 24), 11, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
 
-		var cap := _mk_label(btn, str(s.get("n", sid)) if equipped != "" else "空", Vector2(-10, SLOT_SIZE), Vector2(76, 14), 9,
+		_mk_label(btn, str(s.get("n", sid)) if equipped != "" else "空", Vector2(-10, SLOT_SIZE), Vector2(76, 14), 9,
 			C_MUTED if equipped != "" else Color(0.28, 0.30, 0.34), HORIZONTAL_ALIGNMENT_CENTER)
 
-		btn.pressed.connect(_on_slot.bind(sid))
+		btn.pressed.connect(_on_slot.bind(sid, btn))
 		if equipped != "":
-			btn.mouse_entered.connect(_hover_item.bind(equipped))
-			btn.mouse_exited.connect(_hide_tip)
+			btn.mouse_entered.connect(_hover_item.bind(equipped, btn))
+			btn.mouse_exited.connect(_unhover_item)
 
 
-func _on_slot(sid: String) -> void:
+func _on_slot(sid: String, btn: Button) -> void:
 	var id := RPG.equipped_in(sid)
 	if id == "":
 		Toast.notify("「%s」还没有装备" % RPGData.slot_name(sid))
 		return
-	_select(id)
+	_click_item(id, btn)
 
 
 # ---------------------------------------------------------------- 右：道具
@@ -394,7 +378,9 @@ func _render_tabs() -> void:
 
 func _on_cat(cid: String) -> void:
 	_cat = cid
-	_sel = ""
+	_card_pinned = false
+	_card_item = ""
+	_hide_card()
 	_refresh()
 
 
@@ -414,15 +400,13 @@ func _make_tile(entry: Dictionary) -> Button:
 	var it: Dictionary = RPGData.item(id)
 	var rarity := int(it.get("rarity", 1))
 	var equipped := RPG.is_equipped(id)
-	var selected := id == _sel
+	var selected := id == _card_item
 
 	var btn := Button.new()
 	btn.custom_minimum_size = Vector2(CELL, CELL)
 	btn.size = Vector2(CELL, CELL)
 	btn.flat = true
 	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	btn.mouse_entered.connect(_hover_item.bind(id))
-	btn.mouse_exited.connect(_hide_tip)
 
 	var border_col := Color(0.80, 0.84, 0.90) if selected else (RPGData.rarity_color(rarity) if rarity >= 3 else C_BORDER)
 	var bg := _mk_panel(btn, Vector2.ZERO, Vector2(CELL, CELL), C_TILE, 3, border_col, 2 if selected else 1)
@@ -448,7 +432,9 @@ func _make_tile(entry: Dictionary) -> Button:
 		btn.add_child(strip)
 		_mk_label(btn, "已装备", Vector2(0, CELL - 15), Vector2(CELL, 15), 9, Color(0.55, 0.88, 0.62), HORIZONTAL_ALIGNMENT_CENTER)
 
-	btn.pressed.connect(_select.bind(id))
+	btn.pressed.connect(_click_item.bind(id, btn))
+	btn.mouse_entered.connect(_hover_item.bind(id, btn))
+	btn.mouse_exited.connect(_unhover_item)
 	return btn
 
 
@@ -466,143 +452,89 @@ func _make_empty_tile() -> Panel:
 	return p
 
 
-# ---------------------------------------------------------------- 底部详情
+# ---------------------------------------------------------------- 道具卡（替代原来的底部详情条）
 
-func _build_detail() -> void:
-	_detail_bar = _mk_panel(self, Vector2(40, 646), Vector2(1200, 58), C_PANEL, 4, C_BORDER)
-	_detail_bar.mouse_filter = Control.MOUSE_FILTER_STOP
-	_detail_bar.visible = false
-
-	_detail_icon = Control.new()
-	_detail_icon.position = Vector2(12, 9)
-	_detail_bar.add_child(_detail_icon)
-
-	_detail_name = _mk_label(_detail_bar, "", Vector2(62, 8), Vector2(280, 22), 16, C_TEXT)
-	_detail_meta = _mk_label(_detail_bar, "", Vector2(62, 30), Vector2(420, 18), 11, C_MUTED)
-	_detail_bonus = _mk_label(_detail_bar, "", Vector2(500, 18), Vector2(300, 22), 13, Color(0.5, 0.85, 0.55))
-
-	_detail_actions = HBoxContainer.new()
-	_detail_actions.position = Vector2(880, 13)
-	_detail_actions.size = Vector2(300, 32)
-	_detail_actions.add_theme_constant_override("separation", 8)
-	_detail_bar.add_child(_detail_actions)
-
-
-func _select(id: String) -> void:
-	_hide_tip()
-	_sel = id
-	RPG.mark_seen(id)
-	_render_grid()
-	_render_detail()
-
-
-func _render_detail() -> void:
-	for c in _detail_icon.get_children():
-		c.queue_free()
-	for c in _detail_actions.get_children():
-		c.queue_free()
-	if _sel == "" or not RPGData.has_item(_sel):
-		_detail_bar.visible = false
-		return
-	_detail_bar.visible = true
-
-	var it: Dictionary = RPGData.item(_sel)
-	var rarity := int(it.get("rarity", 1))
-	_icon_block(_detail_icon, str(it.get("icon", "")), str(it.get("n", _sel)).substr(0, 1),
-		Vector2.ZERO, Vector2(40, 40), RPGData.rarity_color(rarity), 16)
-
-	_detail_name.text = str(it.get("n", _sel))
-	_detail_name.add_theme_color_override("font_color", RPGData.rarity_color(maxi(rarity, 2)))
-
-	var kind := "消耗品" if str(it.get("cat", "")) == "cons" else RPGData.slot_name(str(it.get("slot", "")))
-	var count := RPG.count_of(_sel)
-	# 用光之后详情条自动收起，不留一个按了没反应的按钮
-	if count <= 0 and not RPG.is_equipped(_sel):
-		_sel = ""
-		_detail_bar.visible = false
-		return
-	_detail_meta.text = "%s ｜ %s ｜ 持有 %d" % [kind, str(it.get("d", "")), count]
-
-	var bonus: Dictionary = it.get("bonus", {})
-	var use: Dictionary = it.get("use", {})
-	var lines: Array = []
-	if not bonus.is_empty():
-		lines = RPGData.bonus_lines(bonus)
-	if not use.is_empty():
-		for s in RPGData.bonus_lines(use):
-			lines.append("使用：" + s)
-	_detail_bonus.text = "  ·  ".join(lines)
-
-	if RPG.is_equipped(_sel):
-		_detail_actions.add_child(_mk_button("卸下", func(): RPG.unequip(RPG.item_slot(_sel))))
-	elif str(it.get("slot", "")) != "":
-		_detail_actions.add_child(_mk_button("装备", func(): RPG.equip(_sel)))
-	if not use.is_empty():
-		_detail_actions.add_child(_mk_button("使用", func(): RPG.use_item(_sel)))
-	_detail_actions.add_child(_mk_button("关闭", func():
-		_sel = ""
-		_render_detail()
-	))
-
-
-func _mk_button(text: String, cb: Callable) -> Button:
-	var b := Button.new()
-	b.text = text
-	b.custom_minimum_size = Vector2(72, 30)
-	b.add_theme_font_size_override("font_size", 13)
-	b.pressed.connect(cb)
-	return b
-
-
-# ---------------------------------------------------------------- 自绘提示（替换 Godot 默认浅灰 tooltip）
-
-func _build_tooltip() -> void:
-	_tip = PanelContainer.new()
-	_tip.visible = false
-	_tip.z_index = 200
-	_tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+func _build_card() -> void:
+	_card = PanelContainer.new()
+	_card.visible = false
+	_card.z_index = 200
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.075, 0.082, 0.098, 0.985)
-	sb.set_corner_radius_all(4)
+	sb.bg_color = Color(0.072, 0.079, 0.094, 0.985)
+	sb.set_corner_radius_all(5)
 	sb.set_border_width_all(1)
-	sb.border_color = Color(0.26, 0.28, 0.33)
-	sb.content_margin_left = 11
-	sb.content_margin_right = 11
-	sb.content_margin_top = 9
-	sb.content_margin_bottom = 9
-	_tip.add_theme_stylebox_override("panel", sb)
-	add_child(_tip)
+	sb.border_color = Color(0.27, 0.30, 0.35)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 10
+	sb.content_margin_bottom = 10
+	sb.shadow_color = Color(0, 0, 0, 0.55)
+	sb.shadow_size = 10
+	_card.add_theme_stylebox_override("panel", sb)
+	_card.custom_minimum_size = Vector2(258, 0)
+	add_child(_card)
+
+	# 悬停移出时延迟收起，避免鼠标划过卡片边缘时闪烁
+	_hide_timer = Timer.new()
+	_hide_timer.one_shot = true
+	_hide_timer.wait_time = 0.18
+	_hide_timer.timeout.connect(_hide_card)
+	add_child(_hide_timer)
 
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 3)
-	_tip.add_child(box)
+	box.add_theme_constant_override("separation", 6)
+	_card.add_child(box)
 
-	_tip_title = Label.new()
-	_tip_title.add_theme_font_size_override("font_size", 14)
-	box.add_child(_tip_title)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 9)
+	box.add_child(head)
 
-	_tip_meta = Label.new()
-	_tip_meta.add_theme_font_size_override("font_size", 11)
-	_tip_meta.add_theme_color_override("font_color", C_MUTED)
-	box.add_child(_tip_meta)
+	_card_icon = Control.new()
+	_card_icon.custom_minimum_size = Vector2(42, 42)
+	head.add_child(_card_icon)
 
-	_tip_body = Label.new()
-	_tip_body.add_theme_font_size_override("font_size", 11)
-	_tip_body.add_theme_color_override("font_color", Color(0.80, 0.84, 0.88))
-	_tip_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_tip_body.custom_minimum_size = Vector2(236, 0)
-	box.add_child(_tip_body)
+	var title_box := VBoxContainer.new()
+	title_box.add_theme_constant_override("separation", 2)
+	head.add_child(title_box)
+
+	_card_title = Label.new()
+	_card_title.add_theme_font_size_override("font_size", 15)
+	title_box.add_child(_card_title)
+
+	_card_meta = Label.new()
+	_card_meta.add_theme_font_size_override("font_size", 10)
+	_card_meta.add_theme_color_override("font_color", C_MUTED)
+	title_box.add_child(_card_meta)
+
+	_card_body = Label.new()
+	_card_body.add_theme_font_size_override("font_size", 11)
+	_card_body.add_theme_color_override("font_color", Color(0.80, 0.84, 0.88))
+	_card_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_card_body.custom_minimum_size = Vector2(232, 0)
+	box.add_child(_card_body)
+
+	_card_actions = HBoxContainer.new()
+	_card_actions.add_theme_constant_override("separation", 6)
+	box.add_child(_card_actions)
 
 
-func _hover_item(id: String) -> void:
-	if id == "" or not RPGData.has_item(id) or _tip == null:
+func _fill_card(id: String) -> void:
+	for c in _card_icon.get_children():
+		c.queue_free()
+	for c in _card_actions.get_children():
+		c.queue_free()
+	if id == "" or not RPGData.has_item(id):
 		return
+
 	var it: Dictionary = RPGData.item(id)
-	_tip_title.text = str(it.get("n", id))
-	_tip_title.add_theme_color_override("font_color", RPGData.rarity_color(maxi(int(it.get("rarity", 1)), 2)))
+	var rarity := int(it.get("rarity", 1))
+	_icon_block(_card_icon, str(it.get("icon", "")), str(it.get("n", id)).substr(0, 1),
+		Vector2.ZERO, Vector2(42, 42), RPGData.rarity_color(rarity), 16)
+
+	_card_title.text = str(it.get("n", id))
+	_card_title.add_theme_color_override("font_color", RPGData.rarity_color(maxi(rarity, 2)))
 
 	var kind := "消耗品" if str(it.get("cat", "")) == "cons" else RPGData.slot_name(str(it.get("slot", "")))
-	_tip_meta.text = "%s ｜ 持有 %d%s" % [kind, RPG.count_of(id), " ｜ 已装备" if RPG.is_equipped(id) else ""]
+	_card_meta.text = "%s ｜ 持有 %d%s" % [kind, RPG.count_of(id), " ｜ 已装备" if RPG.is_equipped(id) else ""]
 
 	var lines: Array = []
 	var desc := str(it.get("d", ""))
@@ -612,34 +544,122 @@ func _hover_item(id: String) -> void:
 		lines.append(str(b))
 	for u in RPGData.bonus_lines(it.get("use", {})):
 		lines.append("使用：" + str(u))
-	_tip_body.text = "\n".join(lines)
+	_card_body.text = "\n".join(lines)
 
-	_tip.visible = true
-	_tip.reset_size()
-	var m := get_global_mouse_position()
-	var sz := _tip.size
-	var pos := m + Vector2(18, 20)
-	if pos.x + sz.x > 1268.0:
-		pos.x = m.x - sz.x - 18.0
-	if pos.y + sz.y > 712.0:
-		pos.y = m.y - sz.y - 12.0
-	_tip.position = pos
+	if not _card_pinned:
+		return
+	if RPG.is_equipped(id):
+		_card_actions.add_child(_card_button("卸下", func(): RPG.unequip(RPG.item_slot(id))))
+	elif str(it.get("slot", "")) != "":
+		_card_actions.add_child(_card_button("装备", func(): RPG.equip(id)))
+	if not (it.get("use", {}) as Dictionary).is_empty():
+		_card_actions.add_child(_card_button("使用", func(): RPG.use_item(id)))
+	_card_actions.add_child(_card_button("关闭", func():
+		_card_pinned = false
+		_card_item = ""
+		_hide_card()
+		_refresh()
+	))
 
 
-func _hide_tip() -> void:
-	if _tip != null:
-		_tip.visible = false
+func _card_button(text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(62, 26)
+	b.add_theme_font_size_override("font_size", 12)
+	b.add_theme_color_override("font_color", C_TEXT)
+	b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.140, 0.155, 0.180)
+	sb.set_corner_radius_all(3)
+	sb.set_border_width_all(1)
+	sb.border_color = Color(0.26, 0.29, 0.34)
+	sb.content_margin_left = 12
+	sb.content_margin_right = 12
+	sb.content_margin_top = 4
+	sb.content_margin_bottom = 4
+	b.add_theme_stylebox_override("normal", sb)
+
+	var hover := sb.duplicate() as StyleBoxFlat
+	hover.bg_color = Color(0.195, 0.215, 0.255)
+	hover.border_color = Color(0.38, 0.42, 0.48)
+	b.add_theme_stylebox_override("hover", hover)
+
+	var press := sb.duplicate() as StyleBoxFlat
+	press.bg_color = Color(0.105, 0.115, 0.135)
+	b.add_theme_stylebox_override("pressed", press)
+
+	b.pressed.connect(func():
+		cb.call()
+		_refresh()
+	)
+	return b
+
+
+func _show_card(id: String, pinned: bool, anchor: Control) -> void:
+	if id == "" or not RPGData.has_item(id) or anchor == null or not is_instance_valid(anchor):
+		return
+	_card_item = id
+	_card_pinned = pinned
+	_fill_card(id)
+	_card.visible = true
+	_card.reset_size()
+
+	var sz := _card.size
+	var a := anchor.get_global_rect()
+	var px := a.position.x - sz.x - 10.0
+	if px < 726.0:
+		px = a.position.x + a.size.x + 10.0
+	if px + sz.x > 1246.0:
+		px = 1246.0 - sz.x
+	px = maxf(px, 726.0)
+	var py := clampf(a.position.y + a.size.y * 0.5 - sz.y * 0.5, 190.0, 700.0 - sz.y)
+	_card.position = Vector2(px, py)
+
+
+func _hide_card() -> void:
+	if _card != null:
+		_card.visible = false
+
+
+func _hover_item(id: String, anchor: Control) -> void:
+	if _hide_timer != null:
+		_hide_timer.stop()
+	if _card_pinned:
+		return
+	_show_card(id, false, anchor)
+
+
+func _unhover_item() -> void:
+	if _card_pinned or _hide_timer == null:
+		return
+	_hide_timer.start()
+
+
+func _click_item(id: String, anchor: Control) -> void:
+	if _hide_timer != null:
+		_hide_timer.stop()
+	_show_card(id, true, anchor)
+	_render_grid()   # 让选中格的亮边跟着走
 
 
 # ---------------------------------------------------------------- 刷新
 
 func _refresh() -> void:
-	_hide_tip()
 	_render_tabs()
 	_render_stats()
 	_render_slots()
 	_render_grid()
-	_render_detail()
+	if _card_pinned and _card_item != "":
+		if RPG.count_of(_card_item) <= 0 and not RPG.is_equipped(_card_item):
+			_card_pinned = false
+			_card_item = ""
+			_hide_card()
+		else:
+			_fill_card(_card_item)
+	elif not _card_pinned:
+		_hide_card()
 
 
 # ---------------------------------------------------------------- 小工具
@@ -711,7 +731,6 @@ func _icon_block(parent: Control, icon_path: String, fallback: String, pos: Vect
 
 	if icon_path != "" and ResourceLoader.exists(icon_path):
 		var tr := TextureRect.new()
-		# 顺序很重要：先关掉“按贴图原始尺寸撑开”，否则 1024 的原图会把控件顶大
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		tr.custom_minimum_size = sz
@@ -721,6 +740,7 @@ func _icon_block(parent: Control, icon_path: String, fallback: String, pos: Vect
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		parent.add_child(tr)
 		return
+
 	var p := Panel.new()
 	p.position = pos
 	p.size = sz
@@ -736,7 +756,40 @@ func _icon_block(parent: Control, icon_path: String, fallback: String, pos: Vect
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
+## 立绘缺失时的兜底剪影
+class Doll extends Control:
+	func _draw() -> void:
+		var cx := size.x * 0.5
+		var body := Color(0.205, 0.225, 0.26)
+		var edge := Color(0.27, 0.30, 0.345)
+		draw_circle(Vector2(cx, 24), 22, body)
+		draw_arc(Vector2(cx, 24), 22, 0, TAU, 48, edge, 1.5)
+		draw_rect(Rect2(cx - 6, 44, 12, 16), body)
+		var torso := PackedVector2Array([
+			Vector2(cx - 30, 58), Vector2(cx + 30, 58),
+			Vector2(cx + 24, 170), Vector2(cx - 24, 170),
+		])
+		draw_colored_polygon(torso, body)
+		draw_polyline(PackedVector2Array([torso[0], torso[1], torso[2], torso[3], torso[0]]), edge, 1.5)
+		draw_rect(Rect2(cx - 24, 166, 48, 22), body)
+		draw_rect(Rect2(cx - 45, 64, 14, 96), body)
+		draw_rect(Rect2(cx + 31, 64, 14, 96), body)
+		draw_rect(Rect2(cx - 22, 186, 18, 100), body)
+		draw_rect(Rect2(cx + 4, 186, 18, 100), body)
+		draw_rect(Rect2(cx - 24, 286, 22, 10), body)
+		draw_rect(Rect2(cx + 2, 286, 22, 10), body)
+
+
 # ---------------------------------------------------------------- 自检 / 截图
+
+func _click_item_by_id(id: String) -> void:
+	var entries := RPG.entries_in(_cat)
+	var kids := _grid.get_children()
+	for i in entries.size():
+		if str(entries[i].get("id", "")) == id and i < kids.size() and kids[i] is Button:
+			(kids[i] as Button).pressed.emit()
+			return
+
 
 func _auto_test() -> void:
 	await get_tree().process_frame
@@ -746,7 +799,6 @@ func _auto_test() -> void:
 	if RPGData.stats.size() != 5 or RPGData.slots.size() != 6 or RPGData.items.size() < 20:
 		ok = false
 
-	# 属性 = 基础 + 装备
 	var base_phy := RPG.stat_base("phy")
 	var bonus_phy := RPG.stat_bonus("phy")
 	var total_phy := RPG.stat_total("phy")
@@ -757,7 +809,6 @@ func _auto_test() -> void:
 	if str(RPG.stat_rank("phy")["rank"]) != "SSS":
 		ok = false
 
-	# 装备 / 卸下：加成与背包数量必须回得来（acc 槽初始为空）
 	var cha_bonus_before := RPG.stat_bonus("cha")
 	var bag_before := RPG.count_of("watch_brand")
 	var equipped_ok := RPG.equip("watch_brand")
@@ -773,7 +824,6 @@ func _auto_test() -> void:
 	if not unequip_ok or RPG.stat_bonus("cha") != cha_bonus_before or RPG.count_of("watch_brand") != bag_before:
 		ok = false
 
-	# 消耗品
 	var phy_before := RPG.stat_base("phy")
 	var drank := RPG.use_item("drink_energy")
 	print("[rpg-test] use drink: ", drank, " base ", phy_before, " -> ", RPG.stat_base("phy"),
@@ -781,7 +831,6 @@ func _auto_test() -> void:
 	if not drank or RPG.stat_base("phy") != phy_before + 25:
 		ok = false
 
-	# 存档往返
 	var snap := RPG.to_dict()
 	var hp := RPG.stat_base("phy")
 	RPG.reset()
