@@ -36,6 +36,8 @@ var _chat_bond: Label
 var _chat_scroll: ScrollContainer
 var _chat_box: VBoxContainer
 var _reply_box: VBoxContainer
+var _input: LineEdit
+var _send_btn: Button
 var _open_id := ""
 var _typing := false
 
@@ -259,9 +261,48 @@ func _build_chat() -> void:
 	reply_panel.add_theme_stylebox_override("panel", sb)
 	root.add_child(reply_panel)
 
+	# PanelContainer 会让每个子节点都撑满整块区域，所以里面只放一列，再由这一列排话题与输入框
+	var reply_col := VBoxContainer.new()
+	reply_col.add_theme_constant_override("separation", 8)
+	reply_panel.add_child(reply_col)
+
 	_reply_box = VBoxContainer.new()
 	_reply_box.add_theme_constant_override("separation", 6)
-	reply_panel.add_child(_reply_box)
+	reply_col.add_child(_reply_box)
+
+	# 自由输入：回车或点「发送」都走同一条路
+	var input_row := HBoxContainer.new()
+	input_row.add_theme_constant_override("separation", 8)
+	reply_col.add_child(input_row)
+
+	_input = LineEdit.new()
+	_input.placeholder_text = "说点什么…"
+	_input.max_length = Contacts.MAX_FREE_LEN
+	_input.custom_minimum_size = Vector2(0, 34)
+	_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_input.add_theme_font_size_override("font_size", 14)
+	_input.add_theme_color_override("font_color", C_TEXT)
+	_input.add_theme_color_override("font_placeholder_color", C_DIM)
+	_input.add_theme_color_override("caret_color", C_TEXT)
+	var in_sb := StyleBoxFlat.new()
+	in_sb.bg_color = Color(0.100, 0.108, 0.126)
+	in_sb.set_corner_radius_all(4)
+	in_sb.set_border_width_all(1)
+	in_sb.border_color = Color(0.205, 0.222, 0.255)
+	in_sb.content_margin_left = 12
+	in_sb.content_margin_right = 12
+	_input.add_theme_stylebox_override("normal", in_sb)
+	var in_focus := in_sb.duplicate() as StyleBoxFlat
+	in_focus.border_color = Color(0.42, 0.47, 0.54)
+	_input.add_theme_stylebox_override("focus", in_focus)
+	_input.text_submitted.connect(_on_send_text)
+	input_row.add_child(_input)
+
+	_send_btn = _reply_button("发送", -1)
+	_send_btn.custom_minimum_size = Vector2(72, 34)
+	_send_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_send_btn.pressed.connect(func(): _on_send_text(_input.text))
+	input_row.add_child(_send_btn)
 
 
 ## 滚动条换成暗色细条（Godot 默认的浅灰条在暗色界面里太跳）
@@ -302,12 +343,16 @@ func _open_chat(id: String) -> void:
 	_render_replies()
 	_list_view.visible = false
 	_chat_view.visible = true
+	if _input != null:
+		_input.grab_focus.call_deferred()
 	if Contacts.has_pending(id):
 		_deliver_pending()
 
 
 func _close_chat() -> void:
 	_open_id = ""
+	if _input != null:
+		_input.release_focus()
 	_chat_view.visible = false
 	_list_view.visible = true
 	_render_rows()
@@ -414,22 +459,33 @@ func _render_replies() -> void:
 	for c in _reply_box.get_children():
 		_reply_box.remove_child(c)
 		c.queue_free()
-	var opts := Contacts.replies(_open_id)
-	if opts.is_empty():
+	if _open_id == "":
+		return
+	var all := Contacts.topics(_open_id)
+	if all.is_empty():
 		var hint := Label.new()
-		hint.text = "暂时没有新话题"
+		hint.text = "话题聊完了，想到什么直接说"
 		hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		hint.add_theme_font_size_override("font_size", 12)
 		hint.add_theme_color_override("font_color", C_DIM)
 		hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		_reply_box.add_child(hint)
-		return
-	var left: Array = Contacts.state[_open_id]["replies"]
-	for i in opts.size():
-		var idx := int(left[i])
-		var b := _reply_button(str(opts[i].get("t", "")), idx)
-		b.disabled = _typing
-		_reply_box.add_child(b)
+	else:
+		for t in all:
+			var idx := int(t["index"])
+			var text := str((t["def"] as Dictionary).get("t", ""))
+			if bool(t.get("locked", false)):
+				var lb := _reply_button("%s  ·  未解锁：%s" % [text, str(t.get("hint", ""))], -1)
+				lb.disabled = true
+				_reply_box.add_child(lb)
+				continue
+			var b := _reply_button(text, idx)
+			b.disabled = _typing
+			_reply_box.add_child(b)
+	if _input != null:
+		_input.editable = not _typing
+	if _send_btn != null:
+		_send_btn.disabled = _typing
 
 
 func _reply_button(text: String, index: int) -> Button:
@@ -442,7 +498,7 @@ func _reply_button(text: String, index: int) -> Button:
 	b.add_theme_font_size_override("font_size", 13)
 	b.add_theme_color_override("font_color", C_TEXT)
 	b.add_theme_color_override("font_hover_color", Color(1, 1, 1))
-	b.add_theme_color_override("font_disabled_color", C_DIM)
+	b.add_theme_color_override("font_disabled_color", Color(0.46, 0.49, 0.54))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
 	var sb := StyleBoxFlat.new()
@@ -466,17 +522,37 @@ func _reply_button(text: String, index: int) -> Button:
 	return b
 
 
-func _on_reply(index: int) -> void:
+## 自由输入：交给 Contacts 挑回复，流程与话题一致（我的消息立刻出现 → 对方逐条送达）
+func _on_send_text(text: String) -> void:
 	if _typing or _open_id == "":
+		return
+	var clean := text.strip_edges()
+	if clean == "":
+		return
+	var id := _open_id
+	var res: Dictionary = Contacts.send_free(id, clean)
+	if not bool(res.get("ok", false)):
+		Toast.notify("这句话太长了，换个说法")
+		return
+	_input.text = ""
+	_input.release_focus()
+	_after_my_message(id, int(res.get("bond", 0)))
+
+
+func _on_reply(index: int) -> void:
+	if _typing or _open_id == "" or index < 0:
 		return
 	var id := _open_id
 	var res: Dictionary = Contacts.choose_reply(id, index)
 	if not bool(res.get("ok", false)):
 		return
+	_after_my_message(id, int(res.get("bond", 0)))
+
+
+func _after_my_message(id: String, bond: int) -> void:
 	_rebuild_chat()
 	_render_replies()
 	_update_bond()
-	var bond := int(res.get("bond", 0))
 	if bond != 0:
 		Toast.notify("与 %s 的羁绊 %s%d" % [str(Contacts.info(id).get("n", id)), "+" if bond > 0 else "", bond])
 	if Contacts.has_pending(id):
@@ -506,6 +582,9 @@ func _deliver_pending() -> void:
 		_scroll_to_bottom()
 		await get_tree().create_timer(REPLY_GAP).timeout
 	_typing = false
+	if is_instance_valid(_input):
+		_input.editable = true
+		_input.grab_focus.call_deferred()
 	if is_inside_tree() and _open_id != "":
 		_render_replies()
 
@@ -617,14 +696,15 @@ func _auto_test() -> void:
 	if Contacts.unread(id) != 0:
 		ok = false
 
+	var unlocked_before := Contacts.replies(id).size()
 	var res: Dictionary = Contacts.choose_reply(id, 0)
 	print("[contacts-test] choose_reply ok=", res.get("ok"), " bond=", res.get("bond"),
-		" texts=", (res.get("texts", []) as Array).size(), " 剩余话题=", Contacts.replies(id).size())
+		" texts=", (res.get("texts", []) as Array).size(), " 可选话题 ", unlocked_before, " -> ", Contacts.replies(id).size())
 	if not bool(res.get("ok", false)) or Contacts.messages(id).size() != msgs_before + 1:
 		ok = false
 	if int(GameState.bonds.get(bond_key, 0)) != bond_before + int(res.get("bond", 0)):
 		ok = false
-	if Contacts.replies(id).size() != (Contacts.info(id).get("replies", []) as Array).size() - 1:
+	if Contacts.replies(id).size() != unlocked_before - 1:
 		ok = false
 
 	var delivered := 0
@@ -650,14 +730,126 @@ func _auto_test() -> void:
 		ok = false
 	# 缺 from 的消息按“对方”处理并保留；pending 只收字符串
 	var dirty := { id: { "messages": [{ "from": "them", "t": "脏数据", "time": "" }, { "t": "缺 from" }],
-		"unread": -5, "replies": [0, 0, 99, -1], "pending": ["待送达", 3] } }
+		"unread": -5, "replies": [0, 0, 99, -1], "pending": ["待送达", 3],
+		"used": ["fang_k0", "不存在的 id", "fang_k0"], "fb_cursor": -3 } }
 	Contacts.from_dict(dirty)
 	print("[contacts-test] 脏数据后 unread=", Contacts.unread(id), " replies=", Contacts.state[id]["replies"],
-		" pending=", Contacts.state[id]["pending"], " 消息数=", Contacts.messages(id).size())
+		" pending=", Contacts.state[id]["pending"], " used=", Contacts.state[id]["used"],
+		" 消息数=", Contacts.messages(id).size())
 	if Contacts.unread(id) != 0 or Contacts.messages(id).size() != 2 or (Contacts.state[id]["pending"] as Array).size() != 1:
+		ok = false
+	if (Contacts.state[id]["used"] as Array) != ["fang_k0"] or int(Contacts.state[id]["fb_cursor"]) != 0:
+		ok = false
+
+	# ---- 条件回复库 ----
+	print("[contacts-test] bank_loaded=", Contacts.bank_loaded, " 联系人=", Contacts.bank.size())
+	if not Contacts.bank_loaded or Contacts.bank.size() < Contacts.order.size():
+		ok = false
+	for cid in Contacts.order:
+		var b: Dictionary = Contacts.bank.get(str(cid), {})
+		if (b.get("keys", []) as Array).size() < 8 or (b.get("fallback", []) as Array).size() != 6:
+			print("[contacts-test] 回复库不完整: ", cid)
+			ok = false
+
+	# 关键词命中：挑一条无条件的关键词条目，验证命中、发消息、羁绊变化
+	Contacts.reset()
+	GameState.reset()
+	var hit_id := ""
+	var hit_key := ""
+	var hit_bond := 0
+	for cid2 in Contacts.order:
+		for e in Contacts.bank[str(cid2)]["keys"]:
+			if (e.get("when", {}) as Dictionary).is_empty() and (e.get("keys", []) as Array).size() > 0 and int(e.get("bond", 0)) != 0:
+				hit_id = str(cid2)
+				hit_key = str((e["keys"] as Array)[0])
+				hit_bond = int(e["bond"])
+				break
+		if hit_id != "":
+			break
+	var m0 := Contacts.messages(hit_id).size()
+	var b0 := Contacts.bond_of(hit_id)
+	var r1: Dictionary = Contacts.send_free(hit_id, "我想问问" + hit_key + "的事")
+	print("[contacts-test] 关键词「", hit_key, "」-> ", hit_id, " ok=", r1.get("ok"), " matched=", r1.get("matched"),
+		" bond=", r1.get("bond"), " entry=", r1.get("entry"), " 羁绊 ", b0, " -> ", Contacts.bond_of(hit_id))
+	if not bool(r1.get("ok", false)) or not bool(r1.get("matched", false)) or int(r1.get("bond", 0)) != hit_bond:
+		ok = false
+	if Contacts.messages(hit_id).size() != m0 + 1 or Contacts.bond_of(hit_id) != b0 + hit_bond:
+		ok = false
+
+	# 带羁绊的条目只触发一次：同一句话再发，不应再命中它
+	var r2: Dictionary = Contacts.send_free(hit_id, "再问一下" + hit_key)
+	print("[contacts-test] 同一句再发 entry=", r2.get("entry"), " bond=", r2.get("bond"))
+	if str(r2.get("entry", "")) == str(r1.get("entry", "")) and hit_bond != 0:
+		ok = false
+
+	# 兜底轮换：两句都不命中关键词时，不应连续用同一条
+	var f1: Dictionary = Contacts.send_free(hit_id, "今天天气不错啊")
+	var f2: Dictionary = Contacts.send_free(hit_id, "哈哈哈")
+	print("[contacts-test] 兜底 ", f1.get("entry"), " -> ", f2.get("entry"), " matched=", f1.get("matched"), "/", f2.get("matched"))
+	if bool(f1.get("matched", true)) or bool(f2.get("matched", true)):
+		ok = false
+	if str(f1.get("entry", "x")) == str(f2.get("entry", "y")):
+		ok = false
+
+	# 空串 / 超长：拒绝且不发消息
+	var m1 := Contacts.messages(hit_id).size()
+	var e1: Dictionary = Contacts.send_free(hit_id, "   ")
+	var e2: Dictionary = Contacts.send_free(hit_id, "长".repeat(Contacts.MAX_FREE_LEN + 1))
+	if bool(e1.get("ok", true)) or bool(e2.get("ok", true)) or Contacts.messages(hit_id).size() != m1:
+		ok = false
+
+	# 条件判定：属性 / 羁绊 / 时段 / flag
+	var phy_now := RPG.stat_total("phy")
+	var cond_ok := Contacts._when_ok(hit_id, { "stat": { "phy": phy_now - 1 } }) \
+		and not Contacts._when_ok(hit_id, { "stat": { "phy": phy_now + 1 } }) \
+		and not Contacts._when_ok(hit_id, { "stat": { "phy": phy_now + 1 }, "bondMin": 0 })
+	GameState.per = 2
+	var per_ok := Contacts._when_ok(hit_id, { "per": [2] }) and not Contacts._when_ok(hit_id, { "per": [0] })
+	GameState.flags = ["街面情报"]
+	var flag_ok := Contacts._when_ok(hit_id, { "flag": "街面情报" }) and not Contacts._when_ok(hit_id, { "flag": "顾曼认可" }) \
+		and not Contacts._when_ok(hit_id, { "noFlag": "街面情报" })
+	# 顶层属性写法也要认（与 stat 等价）
+	var flat_ok := Contacts._when_ok(hit_id, { "phy": phy_now - 1 }) and not Contacts._when_ok(hit_id, { "phy": phy_now + 1 })
+	print("[contacts-test] 条件判定 stat=", cond_ok, " per=", per_ok, " flag=", flag_ok, " 顶层属性=", flat_ok)
+	if not (cond_ok and per_ok and flag_ok and flat_ok):
+		ok = false
+
+	# 话题解锁：条件不满足时 locked 且点不动，满足后可选
+	Contacts.reset()
+	GameState.reset()
+	var lock_id := "fang"
+	var locked_n := 0
+	for t in Contacts.topics(lock_id):
+		if bool(t.get("locked", false)):
+			locked_n += 1
+			var bad2: Dictionary = Contacts.choose_reply(lock_id, int(t["index"]))
+			if bool(bad2.get("ok", false)):
+				ok = false
+	var locked_before := locked_n
+	GameState.bonds[lock_id] = 20
+	GameState.cash = 500
+	var locked_after := 0
+	for t2 in Contacts.topics(lock_id):
+		if bool(t2.get("locked", false)):
+			locked_after += 1
+	print("[contacts-test] 话题解锁：未满足时 locked=", locked_before, " 满足后 locked=", locked_after)
+	if locked_before < 2 or locked_after != 0:
+		ok = false
+
+	# 存档往返要带上 used / fb_cursor
+	Contacts.reset()
+	GameState.reset()
+	Contacts.send_free("fang", "空调坏了")
+	var used_before: Array = (Contacts.state["fang"]["used"] as Array).duplicate()
+	var snap2: Dictionary = Contacts.to_dict()
+	Contacts.reset()
+	Contacts.from_dict(snap2)
+	print("[contacts-test] used 往返 ", used_before, " -> ", Contacts.state["fang"]["used"])
+	if Contacts.state["fang"]["used"] != used_before:
 		ok = false
 
 	Contacts.reset()
+	GameState.reset()
 	print("[contacts-test] RESULT = ", "PASS" if ok else "FAIL")
 	get_tree().quit(0 if ok else 1)
 

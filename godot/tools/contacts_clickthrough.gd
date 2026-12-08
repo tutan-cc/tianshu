@@ -33,14 +33,25 @@ func _ready() -> void:
 	await _shot("03_sent_typing")
 	await _wait(3.0)
 	var id := str(view.get("_open_id"))
-	print("[cclick] 回话后 消息数=", Contacts.messages(id).size(), " 剩余话题=", Contacts.replies(id).size(),
+	print("[cclick] 回话后 消息数=", Contacts.messages(id).size(), " 可选话题=", Contacts.replies(id).size(),
 		" 未读=", Contacts.unread(id))
 	await _shot("04_replied")
 
-	# 3) 返回列表：预览应变成最后一条回复，未读清零
+	# 3) 自由输入：往输入框里打字并回车发送
+	var input: LineEdit = view.get("_input")
+	input.text = "对了，空调好像有点问题"
+	input.text_submitted.emit(input.text)
+	await _wait(0.4)
+	await _shot("05_free_typing")
+	await _wait(3.2)
+	print("[cclick] 自由输入后 消息数=", Contacts.messages(id).size(), " 输入框已清空=", input.text == "",
+		" 羁绊=", Contacts.bond_of(id))
+	await _shot("06_free_replied")
+
+	# 4) 返回列表：预览应变成最后一条回复，未读清零
 	var back: Button = view.get("_back_btn")
 	await _press(back)
-	await _shot("05_back")
+	await _shot("07_back")
 	print("[cclick] 返回后 open_id='", view.get("_open_id"), "' 总未读=", Contacts.total_unread())
 	print("[cclick] 完成，截图在 ", _dir)
 	get_tree().quit()

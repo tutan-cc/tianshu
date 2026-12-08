@@ -112,16 +112,18 @@ func _build() -> void:
 		var v := int(GameState.bonds.get(k, 0))
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
-		var face_key := str(BOND_FACE.get(str(k), ""))
-		if face_key != "":
-			var fp := "res://art/icons/faces/%s_calm.png" % face_key
-			if ResourceLoader.exists(fp):
-				var fc := TextureRect.new()
-				fc.texture = load(fp) as Texture2D
-				fc.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-				fc.custom_minimum_size = Vector2(26, 26)
-				fc.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-				row.add_child(fc)
+		# 头像与联系人页共用同一套（art/icons/avatars/<羁绊 id>.png），没有就退回旧表情图
+		var fp := "res://art/icons/avatars/%s.png" % str(k)
+		if not ResourceLoader.exists(fp):
+			var face_key := str(BOND_FACE.get(str(k), ""))
+			fp = "res://art/icons/faces/%s_calm.png" % face_key if face_key != "" else ""
+		if fp != "" and ResourceLoader.exists(fp):
+			var fc := TextureRect.new()
+			fc.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			fc.custom_minimum_size = Vector2(26, 26)
+			fc.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+			fc.texture = load(fp) as Texture2D
+			row.add_child(fc)
 		var nm := Label.new()
 		nm.text = "%s（%s）" % [str(bd.get("n", k)), str(bd.get("r", ""))]
 		nm.custom_minimum_size = Vector2(150, 0)

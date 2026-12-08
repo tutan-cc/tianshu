@@ -1,10 +1,10 @@
 {
-  "version": 1,
-  "note": "联系人静态数据。thread 是初始对话（from=me/them，time 只在显示时用），unread 是初始未读数，replies 是玩家可选的话题：选后自己发 t、羁绊按 bond 增减、对方按 reply 顺序回话。头像缺失时界面回退成首字色块。",
+  "version": 2,
+  "note": "联系人静态数据。thread 是初始对话（from=me/them，time 只在显示时用），unread 是初始未读数；replies 是玩家可选的话题：选后自己发 t、羁绊按 bond 增减、对方按 reply 顺序回话；need 是话题的解锁条件（字段同 contact_replies.json 的 when）。头像缺失时界面回退成首字色块。",
   "contacts": [
     {
       "id": "fang", "n": "芳姐", "r": "房东", "bond": "fang",
-      "icon": "res://art/icons/faces/fang_calm.png", "unread": 1,
+      "icon": "res://art/icons/avatars/fang.png", "unread": 1,
       "thread": [
         { "from": "them", "t": "这个月房租记得转我。", "time": "09:12" },
         { "from": "me", "t": "收到，今晚转。", "time": "09:15" },
@@ -12,12 +12,16 @@
       ],
       "replies": [
         { "t": "水电单拍给我一下", "bond": 1, "reply": ["拍给你了，自己看。", "上个月水费有点高。"] },
-        { "t": "最近手头紧，宽限几天", "bond": -1, "reply": ["……行吧，最多五天。"] }
+        { "t": "最近手头紧，宽限几天", "bond": -1, "reply": ["……行吧，最多五天。"] },
+        { "t": "最近生意怎么样", "bond": 1, "need": { "bondMin": 12 },
+          "reply": ["还行，房租收得上来。", "你呢，涨工资没有？"] },
+        { "t": "这个月房租先转你", "bond": 1, "need": { "cashMin": 200 },
+          "reply": ["收到。", "水电别忘了。"] }
       ]
     },
     {
       "id": "su", "n": "苏晚晴", "r": "跑步女孩", "bond": "su",
-      "icon": "res://art/icons/faces/stud_calm.png", "unread": 1,
+      "icon": "res://art/icons/avatars/su.png", "unread": 1,
       "thread": [
         { "from": "them", "t": "明早六点，滨江绿道，跑不跑？", "time": "07:40" },
         { "from": "me", "t": "跑！", "time": "07:44" },
@@ -25,12 +29,14 @@
       ],
       "replies": [
         { "t": "给我带瓶水", "bond": 1, "reply": ["行，冰的。", "跑完请我吃早饭。"] },
-        { "t": "今晚早点睡", "bond": 1, "reply": ["知道啦，啰嗦。"] }
+        { "t": "今晚早点睡", "bond": 1, "reply": ["知道啦，啰嗦。"] },
+        { "t": "带我跑个十公里", "bond": 2, "need": { "stat": { "phy": 600 } },
+          "reply": ["十公里？你确定？", "行，明早六点。"] }
       ]
     },
     {
       "id": "lin", "n": "林溪", "r": "女同事", "bond": "lin",
-      "icon": "res://art/icons/faces/office_calm.png", "unread": 2,
+      "icon": "res://art/icons/avatars/lin.png", "unread": 2,
       "thread": [
         { "from": "them", "t": "周报记得今天下班前发我。", "time": "10:02" },
         { "from": "me", "t": "好。", "time": "10:05" },
@@ -38,12 +44,14 @@
       ],
       "replies": [
         { "t": "会议室订好了", "bond": 1, "reply": ["收到。", "下午三点，别忘。"] },
-        { "t": "周报能明天交吗", "bond": -1, "reply": ["不行，今天要。"] }
+        { "t": "周报能明天交吗", "bond": -1, "reply": ["不行，今天要。"] },
+        { "t": "街面上最近有什么消息", "bond": 1, "need": { "flag": "街面情报" },
+          "reply": ["你从哪听来的？", "……下班再说。"] }
       ]
     },
     {
       "id": "wen", "n": "温阮", "r": "考研女孩", "bond": "wen",
-      "icon": "res://art/icons/faces/stud_calm.png", "unread": 0,
+      "icon": "res://art/icons/avatars/wen.png", "unread": 0,
       "thread": [
         { "from": "them", "t": "图书馆占座，来不来？", "time": "13:20" },
         { "from": "me", "t": "来。", "time": "13:22" },
@@ -51,12 +59,14 @@
       ],
       "replies": [
         { "t": "牛奶买好了", "bond": 2, "reply": ["谢谢！", "今天状态不错。"] },
-        { "t": "今天有事，不去了", "bond": 0, "reply": ["好吧，那我自己学。"] }
+        { "t": "今天有事，不去了", "bond": 0, "reply": ["好吧，那我自己学。"] },
+        { "t": "这道题给我讲讲", "bond": 2, "need": { "stat": { "int": 700 } },
+          "reply": ["……你会？", "那你说说思路。"] }
       ]
     },
     {
       "id": "lei", "n": "雷姐", "r": "拳击教练", "bond": "lei",
-      "icon": "res://art/icons/faces/office_calm.png", "unread": 1,
+      "icon": "res://art/icons/avatars/lei.png", "unread": 1,
       "thread": [
         { "from": "them", "t": "明晚七点，拳馆，别迟到。", "time": "18:30" },
         { "from": "me", "t": "是！", "time": "18:31" },
@@ -64,12 +74,14 @@
       ],
       "replies": [
         { "t": "今晚加练一组", "bond": 2, "reply": ["行，有骨气。", "别硬撑。"] },
-        { "t": "缠手带找不到了", "bond": -1, "reply": ["……我借你一条。", "下次自己备好。"] }
+        { "t": "缠手带找不到了", "bond": -1, "reply": ["……我借你一条。", "下次自己备好。"] },
+        { "t": "我想打实战了", "bond": 2, "need": { "stat": { "phy": 650 } },
+          "reply": ["就你？", "行，周六晚上。"] }
       ]
     },
     {
       "id": "hong", "n": "红姐", "r": "酒吧老板娘", "bond": "hong",
-      "icon": "res://art/icons/faces/fang_calm.png", "unread": 1,
+      "icon": "res://art/icons/avatars/hong.png", "unread": 1,
       "thread": [
         { "from": "them", "t": "今晚店里忙，过来帮忙？", "time": "19:05" },
         { "from": "me", "t": "给钱吗？", "time": "19:07" },
@@ -77,12 +89,14 @@
       ],
       "replies": [
         { "t": "马上到", "bond": 1, "reply": ["吧台见。", "别穿太正式。"] },
-        { "t": "今天累了，不去", "bond": 0, "reply": ["行，改天。"] }
+        { "t": "今天累了，不去", "bond": 0, "reply": ["行，改天。"] },
+        { "t": "今晚陪你喝一轮", "bond": 2, "need": { "stat": { "alc": 700 } },
+          "reply": ["哟，口气不小。", "来吧台。"] }
       ]
     },
     {
       "id": "guo", "n": "陈果", "r": "妹妹", "bond": "guo",
-      "icon": "res://art/icons/faces/stud_calm.png", "unread": 1,
+      "icon": "res://art/icons/avatars/guo.png", "unread": 1,
       "thread": [
         { "from": "them", "t": "哥，生活费……", "time": "12:10" },
         { "from": "me", "t": "多少？", "time": "12:12" },
@@ -90,12 +104,14 @@
       ],
       "replies": [
         { "t": "转你了，省着点花", "bond": 2, "reply": ["收到！爱你！", "我会省着花的。"] },
-        { "t": "这个月也没有", "bond": -1, "reply": ["……哦。", "那我自己想办法。"] }
+        { "t": "这个月也没有", "bond": -1, "reply": ["……哦。", "那我自己想办法。"] },
+        { "t": "学校那边怎么样", "bond": 1, "need": { "bondMin": 15 },
+          "reply": ["就那样呗。", "不过我这次月考前十！"] }
       ]
     },
     {
       "id": "lu", "n": "白露", "r": "夜班护士", "bond": "lu",
-      "icon": "res://art/icons/faces/lu_calm.png", "unread": 0,
+      "icon": "res://art/icons/avatars/lu.png", "unread": 0,
       "thread": [
         { "from": "them", "t": "刚下夜班，困死了。", "time": "08:15" },
         { "from": "me", "t": "早点睡。", "time": "08:16" },
@@ -103,12 +119,14 @@
       ],
       "replies": [
         { "t": "夜班辛苦，注意身体", "bond": 2, "reply": ["谢谢。", "你也是，别熬夜。"] },
-        { "t": "我给你带早餐", "bond": 1, "reply": ["不用啦，我自己有。", "……那谢谢。"] }
+        { "t": "我给你带早餐", "bond": 1, "reply": ["不用啦，我自己有。", "……那谢谢。"] },
+        { "t": "今晚夜班吗", "bond": 1, "need": { "per": [2] },
+          "reply": ["嗯，十二点到早八。", "你早点睡。"] }
       ]
     },
     {
       "id": "man", "n": "顾曼", "r": "投资人", "bond": "man",
-      "icon": "res://art/icons/faces/office_calm.png", "unread": 1,
+      "icon": "res://art/icons/avatars/man.png", "unread": 1,
       "thread": [
         { "from": "them", "t": "你的项目我看了。", "time": "15:40" },
         { "from": "me", "t": "怎么说？", "time": "15:41" },
@@ -116,7 +134,11 @@
       ],
       "replies": [
         { "t": "准时到", "bond": 1, "reply": ["别迟到。", "把数据也带上。"] },
-        { "t": "能改个时间吗", "bond": -1, "reply": ["不行，就三点。"] }
+        { "t": "能改个时间吗", "bond": -1, "reply": ["不行，就三点。"] },
+        { "t": "项目的事，我想再聊聊", "bond": 2, "need": { "flag": "顾曼认可" },
+          "reply": ["带数据来。", "明天下午三点。"] },
+        { "t": "我想投一笔", "bond": 1, "need": { "cashMin": 500 },
+          "reply": ["多少？", "先看你的方案。"] }
       ]
     }
   ]
