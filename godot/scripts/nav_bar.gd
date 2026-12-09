@@ -7,7 +7,7 @@ signal tab_pressed(tab: String, scene: String)
 const TABS := [
 	{ "n": "地图", "scene": "res://scenes/map2d.tscn" },
 	{ "n": "装备", "scene": "res://scenes/character.tscn" },
-	{ "n": "心愿", "scene": "" },
+	{ "n": "心愿", "scene": "res://scenes/wishes.tscn" },
 	{ "n": "恋爱", "scene": "res://scenes/romance.tscn" },
 	{ "n": "联系人", "scene": "res://scenes/contacts.tscn" },
 	{ "n": "存档", "scene": "" },

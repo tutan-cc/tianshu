@@ -1,0 +1,101 @@
+{
+  "version": 1,
+  "note": "心愿页静态数据。每条心愿只有一个可量化的目标（metric），进度直接从 GameState 算出来，不单独存进度；达成后按 reward 发一次奖励，领取记录在 GameState.wishes。metric.kind 支持：cash / cha / phy / int / level / day / done / items / achv / endings / bond（填 id）/ romance（所有可攻略对象里的最高好感）/ item（填 id，有这件道具即达成）。",
+  "categories": [
+    { "id": "all", "n": "全部" },
+    { "id": "family", "n": "亲情" },
+    { "id": "career", "n": "事业" },
+    { "id": "love", "n": "爱情" },
+    { "id": "self", "n": "自我" }
+  ],
+  "wishes": [
+    {
+      "id": "house",
+      "cat": "family",
+      "n": "让妈住进电梯房",
+      "desc": "上一世她爬了二十年六楼，膝盖废了也没舍得换房。",
+      "why": "这辈子先把她接出来，再谈别的。",
+      "metric": { "kind": "cash", "target": 50000 },
+      "unit": "元",
+      "reward": { "cash": 3000, "cha": 2 },
+      "hint": "攒够 5 万现金"
+    },
+    {
+      "id": "sister",
+      "cat": "family",
+      "n": "送妹妹读完大学",
+      "desc": "陈果的成绩够得上，缺的只是有人替她兜底。",
+      "why": "她不该为了省钱去打工。",
+      "metric": { "kind": "bond", "id": "guo", "target": 30 },
+      "unit": "羁绊",
+      "reward": { "cash": 1000, "int": 1 },
+      "hint": "和陈果的羁绊到 30"
+    },
+    {
+      "id": "first_cash",
+      "cat": "career",
+      "n": "攒下第一桶金",
+      "desc": "十万块，2015 年的十万是很多事的入场券。",
+      "why": "没有本金，什么机会都只是旁观。",
+      "metric": { "kind": "cash", "target": 100000 },
+      "unit": "元",
+      "reward": { "cash": 2000 },
+      "hint": "现金到 10 万"
+    },
+    {
+      "id": "company",
+      "cat": "career",
+      "n": "有一家自己的公司",
+      "desc": "不用很大，能自己说了算就行。",
+      "why": "上一世三十岁还在替别人写周报。",
+      "metric": { "kind": "level", "target": 6 },
+      "unit": "级",
+      "reward": { "cash": 5000, "cha": 3 },
+      "hint": "等级到「资本新贵」（Lv.6）"
+    },
+    {
+      "id": "car",
+      "cat": "career",
+      "n": "买下第一辆车",
+      "desc": "哪怕是二手的，钥匙在手里那一下是真的。",
+      "why": "下雨天不想再挤末班车。",
+      "metric": { "kind": "item", "id": "moto_used", "target": 1 },
+      "unit": "",
+      "reward": { "cash": 2000 },
+      "hint": "在装备里拿到「二手摩托」"
+    },
+    {
+      "id": "love",
+      "cat": "love",
+      "n": "把那个人追到手",
+      "desc": "上一世那句没说出口的话，这一世不能再说晚了。",
+      "why": "重来一次，总得有一件事是为自己。",
+      "metric": { "kind": "romance", "target": 100 },
+      "unit": "好感",
+      "reward": { "cha": 3, "cash": 1500 },
+      "hint": "任意一位可攻略对象好感到 100"
+    },
+    {
+      "id": "fit",
+      "cat": "self",
+      "n": "练出一副能打的体格",
+      "desc": "身体是本钱，尤其是要跟人抢机会的时候。",
+      "why": "上一世三十岁就爬不动楼了。",
+      "metric": { "kind": "phy", "target": 30 },
+      "unit": "体魄",
+      "reward": { "phy": 5 },
+      "hint": "体魄到 30"
+    },
+    {
+      "id": "wise",
+      "cat": "self",
+      "n": "补回上一世的知识",
+      "desc": "记忆里有的是信息，能用的才叫知识。",
+      "why": "光记得结果，不会做就是空的。",
+      "metric": { "kind": "int", "target": 30 },
+      "unit": "智慧",
+      "reward": { "int": 5 },
+      "hint": "智慧到 30"
+    }
+  ]
+}

@@ -23,6 +23,8 @@ var xp := 0
 var bag: Dictionary = {}
 ## 恋爱进度：id -> {talk: n, meal: n, gift: n, met: bool}。好感本身仍存在 bonds 里。
 var romance: Dictionary = {}
+## 心愿领取记录：id -> true（达成后只发一次奖励）
+var wishes: Dictionary = {}
 var volume := 0.8
 var fullscreen := false    # 消耗品库存
 var buffs: Dictionary = {}  # 一次性 buff（下一局生效）
@@ -74,6 +76,7 @@ func reset() -> void:
 	flags.clear()
 	done.clear()
 	romance.clear()
+	wishes.clear()
 	day = 1
 	per = 0
 	node_id = ""
@@ -163,6 +166,17 @@ func romance_met(id: String) -> bool:
 	return bool((romance.get(id, {}) as Dictionary).get("met", false))
 
 
+## 心愿是否已领过奖励
+func wish_claimed(id: String) -> bool:
+	return bool(wishes.get(id, false))
+
+
+## 记下心愿已领奖（奖励本身由心愿页 apply）
+func mark_wish(id: String) -> void:
+	wishes[id] = true
+	changed.emit()
+
+
 func mark_done(id: String) -> void:
 	if not done.has(id):
 		done.append(id)
@@ -179,6 +193,7 @@ func to_dict() -> Dictionary:
 		"achv": achv.duplicate(), "xp": xp, "endings": endings.duplicate(), "map_pref": map_pref, "metrics": metrics.duplicate(),
 		"bag": bag.duplicate(), "volume": volume, "fullscreen": fullscreen,
 		"romance": romance.duplicate(),
+		"wishes": wishes.duplicate(),
 	}
 
 
@@ -204,6 +219,7 @@ func from_dict(d: Dictionary) -> void:
 	volume = float(d.get("volume", 0.8))
 	fullscreen = bool(d.get("fullscreen", false))
 	romance = d.get("romance", {})
+	wishes = d.get("wishes", {})
 	changed.emit()
 
 ## 当前偏好的地图场景
