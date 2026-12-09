@@ -63,7 +63,9 @@
 - 已装备的物品点一下只会弹卡，不会误脱；脱下要点卡片里的 `卸下`。
 - 消耗品点一下只弹卡，再点 `使用` 才生效。
 - 悬停格子只见信息、不带按钮；点一下才钉住并出现按钮。
-- 顶栏 `地图` 回地图场景，其它页签当前提示未接入。
+- **换装对比**：未装备的可装备物品，卡片里会写「换上后 · 替换 XXX」以及各属性的增减（绿色升、红色降）；已装备或不可装备的不显示。
+- **属性说明条**：左栏底部固定一条，鼠标放到某个属性上就显示它的说明与构成（`基础 524 ＋ 装备 43 ＝ 567 ／ 上限 950`），不会盖住别的内容。
+- 顶栏 `地图` 回地图场景，`联系人` 进联系人页，其它页签当前提示未接入。
 
 ## 自检与截图
 
@@ -71,8 +73,10 @@
 $godot = "C:\Users\50335\Downloads\Godot_v4.7.2-stable_win64_console.exe"
 # 逻辑自检（无窗口，PASS/FAIL 决定退出码）
 $env:TIANSHU_RPG_TEST="1"; & $godot --path . --headless res://scenes/character.tscn
-# 界面截图
+# 界面截图：默认钉住一件已装备物品；下面两个环境变量可以换内容
 $env:TIANSHU_SHOT="D:\tmp\rpg.png"; & $godot --path . res://scenes/character.tscn
+$env:TIANSHU_SHOT="D:\tmp\tip.png"; $env:TIANSHU_SHOT_TIP="phy"   # 模拟悬停在某个属性上
+$env:TIANSHU_SHOT="D:\tmp\card.png"; $env:TIANSHU_SHOT_CARD="exo_gauntlet"   # 只钉卡片、不触发穿戴
 ```
 
 模型图片来自 MiniMax-H3-Image 文生图，存放 `art/rpg/items/*.png`（256×256）。

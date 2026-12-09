@@ -40,6 +40,12 @@ var _input: LineEdit
 var _send_btn: Button
 var _open_id := ""
 var _typing := false
+## 每次开始送达 +1；协程醒来发现 run 变了就说明对话已切换/关闭，直接退出
+var _deliver_run := 0
+## 对话区当前画出来的消息条数：对方主动发来的消息靠它触发重画
+var _shown_count := -1
+## 话题按钮的三态样式（只读，共享）
+static var _reply_styles: Dictionary = {}
 
 
 # ---------------------------------------------------------------- 生命周期
@@ -54,6 +60,19 @@ func _ready() -> void:
 		return
 	if OS.get_environment("TIANSHU_SHOT") != "":
 		_shot_and_quit()
+
+
+func _exit_tree() -> void:
+	_deliver_run += 1
+	if Contacts.viewing_id == _open_id:
+		Contacts.viewing_id = ""
+
+
+## Esc：对话开着就退回列表
+func _unhandled_input(event: InputEvent) -> void:
+	if _open_id != "" and event.is_action_pressed("ui_cancel"):
+		_close_chat()
+		get_viewport().set_input_as_handled()
 
 
 func _build_base() -> void:
@@ -157,7 +176,8 @@ func _make_row(id: String) -> Button:
 
 	_avatar(btn, Vector2(16, 12), 52, id)
 	_mk_label(btn, str(info.get("n", id)), Vector2(84, 13), Vector2(280, 22), 16, C_TEXT)
-	var preview := _mk_label(btn, str(last.get("t", "")), Vector2(84, 40), Vector2(300, 18), 12, C_MUTED)
+	# 预览宽度收到时间文字之前（时间从 x=376 开始），长消息省略号不会压到时间上
+	var preview := _mk_label(btn, str(last.get("t", "")), Vector2(84, 40), Vector2(284, 18), 12, C_MUTED)
 	preview.clip_text = true
 	preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_mk_label(btn, str(last.get("time", "")), Vector2(376, 15), Vector2(88, 16), 10, C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -329,7 +349,9 @@ func _style_scrollbar(bar: VScrollBar) -> void:
 func _open_chat(id: String) -> void:
 	if not Contacts.state.has(id):
 		return
+	_cancel_delivery()
 	_open_id = id
+	Contacts.viewing_id = id
 	Contacts.mark_read(id)   # 打开即已读；changed 会在下面统一重画
 	var info: Dictionary = Contacts.info(id)
 	for c in _chat_avatar.get_children():
@@ -350,12 +372,27 @@ func _open_chat(id: String) -> void:
 
 
 func _close_chat() -> void:
+	_cancel_delivery()
 	_open_id = ""
+	Contacts.viewing_id = ""
 	if _input != null:
 		_input.release_focus()
 	_chat_view.visible = false
 	_list_view.visible = true
 	_render_rows()
+
+
+## 作废正在进行的“正在输入”协程。tip 气泡此刻还挂在 _chat_box 里，必须当场清掉：
+## 否则下一次 _rebuild_chat 会把它一起删掉，协程醒来再 remove_child 就踩到已释放节点。
+func _cancel_delivery() -> void:
+	_deliver_run += 1
+	_typing = false
+	if _chat_box == null:
+		return
+	for c in _chat_box.get_children():
+		if c.has_meta("typing_tip"):
+			_chat_box.remove_child(c)
+			c.queue_free()
 
 
 func _update_bond() -> void:
@@ -370,13 +407,15 @@ func _rebuild_chat() -> void:
 	for c in _chat_box.get_children():
 		_chat_box.remove_child(c)
 		c.queue_free()
+	var msgs: Array = Contacts.messages(_open_id)
 	var last_time := ""
-	for m in Contacts.messages(_open_id):
+	for m in msgs:
 		var t := str(m.get("time", ""))
 		if t != "" and t != last_time:
 			last_time = t
 			_chat_box.add_child(_time_label(t))
 		_chat_box.add_child(_bubble(m))
+	_shown_count = msgs.size()
 	_scroll_to_bottom()
 
 
@@ -394,13 +433,15 @@ func _time_label(text: String) -> Label:
 func _bubble(m: Dictionary) -> Control:
 	var mine := str(m.get("from", Contacts.FROM_THEM)) == Contacts.FROM_ME
 	var text := str(m.get("t", ""))
-	var font := get_theme_default_font()
-	var text_w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, BUBBLE_FONT).x
-	var inner := clampf(text_w, 20.0, BUBBLE_MAX - 28.0)
 
 	var lbl := Label.new()
 	lbl.text = text
 	lbl.add_theme_font_size_override("font_size", BUBBLE_FONT)
+	# 用这个 Label 实际会用的主题字体来量宽度（主题给 Label 配了专用字体时才不会量错）
+	var font := lbl.get_theme_font(&"font")
+	var text_w := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, BUBBLE_FONT).x
+	var inner := clampf(text_w, 20.0, BUBBLE_MAX - 28.0)
+
 	lbl.add_theme_color_override("font_color", Color(0.96, 0.97, 0.98) if mine else C_TEXT)
 	lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lbl.custom_minimum_size = Vector2(inner, 0)
@@ -447,6 +488,7 @@ func _typing_bubble() -> Control:
 	var bubble := PanelContainer.new()
 	bubble.add_theme_stylebox_override("panel", sb)
 	bubble.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	bubble.set_meta("typing_tip", true)
 	bubble.add_child(lbl)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_BEGIN
@@ -501,22 +543,25 @@ func _reply_button(text: String, index: int) -> Button:
 	b.add_theme_color_override("font_disabled_color", Color(0.46, 0.49, 0.54))
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.118, 0.128, 0.150)
-	sb.set_corner_radius_all(4)
-	sb.set_border_width_all(1)
-	sb.border_color = Color(0.215, 0.235, 0.270)
-	sb.content_margin_left = 12
-	sb.content_margin_right = 12
-	b.add_theme_stylebox_override("normal", sb)
-	var hover := sb.duplicate() as StyleBoxFlat
-	hover.bg_color = Color(0.160, 0.175, 0.205)
-	hover.border_color = Color(0.36, 0.40, 0.46)
-	b.add_theme_stylebox_override("hover", hover)
-	var press := sb.duplicate() as StyleBoxFlat
-	press.bg_color = Color(0.090, 0.098, 0.115)
-	b.add_theme_stylebox_override("pressed", press)
-	b.add_theme_stylebox_override("disabled", sb)
+	# 三态样式是只读常量，只建一次（话题区会频繁重建）
+	if _reply_styles.is_empty():
+		var sb := StyleBoxFlat.new()
+		sb.bg_color = Color(0.118, 0.128, 0.150)
+		sb.set_corner_radius_all(4)
+		sb.set_border_width_all(1)
+		sb.border_color = Color(0.215, 0.235, 0.270)
+		sb.content_margin_left = 12
+		sb.content_margin_right = 12
+		var hover := sb.duplicate() as StyleBoxFlat
+		hover.bg_color = Color(0.160, 0.175, 0.205)
+		hover.border_color = Color(0.36, 0.40, 0.46)
+		var press := sb.duplicate() as StyleBoxFlat
+		press.bg_color = Color(0.090, 0.098, 0.115)
+		_reply_styles = { "normal": sb, "hover": hover, "pressed": press }
+	b.add_theme_stylebox_override("normal", _reply_styles["normal"])
+	b.add_theme_stylebox_override("hover", _reply_styles["hover"])
+	b.add_theme_stylebox_override("pressed", _reply_styles["pressed"])
+	b.add_theme_stylebox_override("disabled", _reply_styles["normal"])
 
 	b.pressed.connect(_on_reply.bind(index))
 	return b
@@ -550,7 +595,7 @@ func _on_reply(index: int) -> void:
 
 
 func _after_my_message(id: String, bond: int) -> void:
-	_rebuild_chat()
+	# 我的消息已经由 Contacts.changed → _on_contacts_changed 重画过了
 	_render_replies()
 	_update_bond()
 	if bond != 0:
@@ -559,33 +604,36 @@ func _after_my_message(id: String, bond: int) -> void:
 		_deliver_pending()
 
 
-## 对方回复逐条送达：先出“正在输入”，再一条一条冒出来
+## 对方回复逐条送达：先出“正在输入”，再一条一条冒出来。
+## 每次运行带一个 run 号；await 期间对话被切换/关闭时 run 会变，醒来就直接退出。
 func _deliver_pending() -> void:
-	if _typing or _open_id == "":
+	if _typing or _open_id == "" or not Contacts.has_pending(_open_id):
 		return
+	_deliver_run += 1
+	var run := _deliver_run
+	var id := _open_id
 	_typing = true
 	_render_replies()
 	var tip := _typing_bubble()
 	_chat_box.add_child(tip)
 	_scroll_to_bottom()
 	await get_tree().create_timer(TYPING_DELAY).timeout
-	if not is_inside_tree() or _open_id == "":
-		_typing = false   # 场景关了：剩下的留在 pending 里，下次打开对话再送
-		return
+	if run != _deliver_run or not is_inside_tree():
+		return   # 对话已切换或场景已换：tip 由 _cancel_delivery 清掉了，剩下的留在 pending
 	_chat_box.remove_child(tip)
 	tip.queue_free()
-	while is_inside_tree() and _open_id != "" and Contacts.has_pending(_open_id):
-		var text := Contacts.deliver_pending(_open_id, true)
-		if text == "":
+	while run == _deliver_run and is_inside_tree() and _open_id == id and Contacts.has_pending(id):
+		if Contacts.deliver_pending(id, true) == "":
 			break
-		_chat_box.add_child(_bubble({ "from": Contacts.FROM_THEM, "t": text, "time": Contacts.now() }))
-		_scroll_to_bottom()
+		# deliver_pending 会发 changed，新气泡由 _on_contacts_changed 重画
 		await get_tree().create_timer(REPLY_GAP).timeout
+	if run != _deliver_run:
+		return
 	_typing = false
 	if is_instance_valid(_input):
 		_input.editable = true
 		_input.grab_focus.call_deferred()
-	if is_inside_tree() and _open_id != "":
+	if is_inside_tree() and _open_id == id:
 		_render_replies()
 
 
@@ -608,8 +656,19 @@ func _show_list() -> void:
 func _on_contacts_changed() -> void:
 	if _open_id == "":
 		_render_rows()
-	else:
-		_update_bond()
+		return
+	if not Contacts.state.has(_open_id):
+		_close_chat()   # 当前联系人已不存在，不能留着失效会话
+		return
+	_update_bond()
+	# 对方主动发来的消息（push）或剧情脚本直接写入的消息不经过界面流程，这里补一次重画
+	if Contacts.messages(_open_id).size() != _shown_count:
+		var restart := _typing
+		if restart:
+			_cancel_delivery()   # 重画会清掉“正在输入”气泡，所以先让旧协程作废
+		_rebuild_chat()
+		if restart and Contacts.has_pending(_open_id):
+			_deliver_pending()
 
 
 # ---------------------------------------------------------------- 小工具
@@ -846,6 +905,43 @@ func _auto_test() -> void:
 	Contacts.from_dict(snap2)
 	print("[contacts-test] used 往返 ", used_before, " -> ", Contacts.state["fang"]["used"])
 	if Contacts.state["fang"]["used"] != used_before:
+		ok = false
+
+	# ---- 对方主动发来的消息（push）----
+	GameState.reset()
+	Contacts.reset()
+	var n0: int = Contacts.check_pushes()
+	print("[contacts-test] 初始时触发的 push 条数=", n0, "（应为 0）")
+	if n0 != 0:
+		ok = false
+	var fang_msgs := Contacts.messages("fang").size()
+	var fang_unread := Contacts.unread("fang")
+	GameState.apply({ "flags": ["有人查你"] })   # 剧情事件 → GameState.changed → check_pushes
+	var fang_after := Contacts.messages("fang").size()
+	print("[contacts-test] 获得「有人查你」后 芳姐消息数 ", fang_msgs, " -> ", fang_after,
+		" 未读 ", fang_unread, " -> ", Contacts.unread("fang"), " pushed=", Contacts.state["fang"]["pushed"])
+	if fang_after != fang_msgs + 1 or Contacts.unread("fang") != fang_unread + 1:
+		ok = false
+	var n1: int = Contacts.check_pushes()
+	if n1 != 0 or Contacts.messages("fang").size() != fang_after:
+		ok = false   # 同一条只发一次
+	Contacts.viewing_id = "lei"   # 正在看的联系人不计未读
+	var lei_msgs := Contacts.messages("lei").size()
+	var lei_unread := Contacts.unread("lei")
+	GameState.apply({ "flags": ["后巷立威"] })
+	print("[contacts-test] 雷姐（正在看）消息数 ", lei_msgs, " -> ", Contacts.messages("lei").size(),
+		" 未读 ", lei_unread, " -> ", Contacts.unread("lei"), " pushed=", Contacts.state["lei"]["pushed"])
+	if Contacts.messages("lei").size() != lei_msgs + 1 or Contacts.unread("lei") != lei_unread:
+		ok = false
+	Contacts.viewing_id = ""
+	var snap3: Dictionary = Contacts.to_dict()
+	Contacts.reset()
+	Contacts.from_dict(snap3)
+	print("[contacts-test] pushed 往返 芳姐=", Contacts.state["fang"]["pushed"], " 雷姐=", Contacts.state["lei"]["pushed"])
+	if (Contacts.state["fang"]["pushed"] as Array).size() != 1 or Contacts.messages("fang").size() != fang_after:
+		ok = false
+	Contacts.from_dict({ "fang": { "pushed": ["fang_flag_watched", "不存在的 id", "fang_flag_watched"] } })
+	if Contacts.state["fang"]["pushed"] != ["fang_flag_watched"]:
 		ok = false
 
 	Contacts.reset()

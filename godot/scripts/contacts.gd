@@ -15,15 +15,25 @@ const BOND_TIERS := [10, 30]      # 羁绊分档：<10 生疏，10~29 熟络，>
 var order: Array = []        # 联系人 id，顺序即列表顺序
 var defs: Dictionary = {}    # id -> 静态定义
 var bank: Dictionary = {}    # id -> { keys: [{id,keys,reply,bond,when}], fallback: [{id,reply,when}] }
-var state: Dictionary = {}   # id -> { messages, unread, replies, pending, used, fb_cursor }
+var state: Dictionary = {}   # id -> { messages, unread, replies, pending, used, fb_cursor, pushed }
 var loaded := false
 var bank_loaded := false
+## 界面正在看的联系人：对方主动发来的消息不计入未读
+var viewing_id := ""
+var _checking := false
 
 
 func _ready() -> void:
 	load_data()
 	load_replies()
 	reset()
+	# 剧情推进（获得标记、羁绊变化、跨天）时，对方会主动发消息
+	if has_node("/root/GameState") and not GameState.changed.is_connected(_on_game_state_changed):
+		GameState.changed.connect(_on_game_state_changed)
+
+
+func _on_game_state_changed() -> void:
+	check_pushes()
 
 
 func load_data(path: String = DEFAULT_PATH) -> bool:
@@ -135,6 +145,7 @@ func reset() -> void:
 			"pending": [],
 			"used": [],
 			"fb_cursor": 0,
+			"pushed": [],
 		}
 	changed.emit()
 
@@ -316,6 +327,54 @@ func deliver_pending(id: String, silent: bool = false) -> String:
 		state[id]["unread"] = unread(id) + 1
 	changed.emit()
 	return text
+
+
+## 对方主动发来的消息（push）：条件满足且没发过就送达一次，返回这次送达的条数。
+## 正在看的联系人（viewing_id）不计未读。剧情推进时由 GameState.changed 自动触发。
+func check_pushes() -> int:
+	if _checking or not loaded:
+		return 0
+	_checking = true
+	var n := 0
+	for id in order:
+		var list: Variant = (defs[id] as Dictionary).get("push", [])
+		if not (list is Array):
+			continue
+		var pushed: Array = state[id]["pushed"]
+		for e in list:
+			if not (e is Dictionary):
+				continue
+			var pid := str(e.get("id", ""))
+			var text := str(e.get("t", ""))
+			if pid == "" or text == "" or pushed.has(pid):
+				continue
+			if not _when_ok(id, e.get("when", {})):
+				continue
+			pushed.append(pid)
+			if not _append(id, FROM_THEM, text):
+				continue
+			_apply_bond(id, int(e.get("bond", 0)))
+			if id != viewing_id:
+				state[id]["unread"] = unread(id) + 1
+			n += 1
+	_checking = false
+	if n > 0:
+		changed.emit()
+	return n
+
+
+## 还没发过、且条件已经满足的 push 条目（调试与自检用）
+func due_pushes(id: String) -> Array:
+	var out: Array = []
+	if not state.has(id):
+		return out
+	var list: Variant = (defs[id] as Dictionary).get("push", [])
+	if not (list is Array):
+		return out
+	for e in list:
+		if e is Dictionary and _when_ok(id, e.get("when", {})):
+			out.append(e)
+	return out
 
 
 # ---------------------------------------------------------------- 回复挑选与条件判定
@@ -516,4 +575,18 @@ func from_dict(d: Dictionary) -> void:
 				used.append(uid)
 		state[id]["used"] = used
 		state[id]["fb_cursor"] = maxi(0, int(src.get("fb_cursor", 0)))
+		# 已发过的 push 只认数据里真实存在的 id
+		var known_push := {}
+		var p_list: Variant = (defs[id] as Dictionary).get("push", [])
+		if p_list is Array:
+			for e in p_list:
+				if e is Dictionary:
+					known_push[str(e.get("id", ""))] = true
+		var pushed: Array = []
+		for p in src.get("pushed", []):
+			var pid := str(p)
+			if known_push.has(pid) and not pushed.has(pid):
+				pushed.append(pid)
+		state[id]["pushed"] = pushed
+	check_pushes()   # 读档期间错过的事件（标记、跨天）在这里补发
 	changed.emit()

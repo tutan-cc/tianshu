@@ -43,6 +43,8 @@ const SLOT_OFFSET := {
 var _cat := "all"
 
 var _stat_box: VBoxContainer
+var _stat_info_title: Label
+var _stat_info_nums: Label
 var _grid: GridContainer
 var _tabs: HBoxContainer
 var _slot_layer: Control
@@ -53,6 +55,9 @@ var _card_icon: Control
 var _card_title: Label
 var _card_meta: Label
 var _card_body: Label
+var _card_diff_head: Label
+var _card_diff_up: Label
+var _card_diff_down: Label
 var _card_actions: HBoxContainer
 var _card_item := ""
 var _card_pinned := false
@@ -74,7 +79,13 @@ func _ready() -> void:
 		_auto_test()
 		return
 	if OS.get_environment("TIANSHU_SHOT") != "":
-		_click_item_by_id("exo_gauntlet")
+		var tip_id := OS.get_environment("TIANSHU_SHOT_TIP")
+		if tip_id != "":
+			_hover_stat_by_id(tip_id)
+		elif OS.get_environment("TIANSHU_SHOT_CARD") != "":
+			_preview_card_by_id(OS.get_environment("TIANSHU_SHOT_CARD"))
+		else:
+			_click_item_by_id(OS.get_environment("TIANSHU_SHOT_ITEM"))
 		_shot_and_quit()
 
 
@@ -136,6 +147,22 @@ func _build_attrs() -> void:
 	_stat_box.add_theme_constant_override("separation", 0)
 	panel.add_child(_stat_box)
 
+	# 面板底部固定一条属性说明：悬停哪一行就显示哪一行的说明与构成，不会盖住别的东西
+	var info_rule := ColorRect.new()
+	info_rule.color = Color(0.20, 0.215, 0.24)
+	info_rule.position = Vector2(22, 472)
+	info_rule.size = Vector2(324, 1)
+	info_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(info_rule)
+
+	_stat_info_title = _mk_label(panel, "", Vector2(22, 482), Vector2(324, 20), 13, C_TEXT)
+	_stat_info_title.clip_text = true
+	_stat_info_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_stat_info_nums = _mk_label(panel, "", Vector2(22, 503), Vector2(324, 16), 11, C_MUTED)
+	_stat_info_nums.clip_text = true
+	_stat_info_nums.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_hide_stat_info()
+
 
 func _render_stats() -> void:
 	for c in _stat_box.get_children():
@@ -184,6 +211,32 @@ func _render_stats() -> void:
 		if bonus != 0:
 			_mk_label(row, "%s%d" % ["+" if bonus > 0 else "", bonus], Vector2(304, 38), Vector2(46, 14), 10,
 				Color(0.58, 0.63, 0.60), HORIZONTAL_ALIGNMENT_RIGHT)
+
+		row.mouse_entered.connect(_show_stat_info.bind(id))
+		row.mouse_exited.connect(_hide_stat_info)
+
+
+func _show_stat_info(id: String) -> void:
+	var info: Dictionary = RPGData.stats.get(id, {})
+	var desc := str(info.get("d", ""))
+	_stat_info_title.text = str(info.get("n", id)) if desc == "" else "%s — %s" % [str(info.get("n", id)), desc]
+	_stat_info_title.add_theme_color_override("font_color", C_TEXT)
+	var bonus := RPG.stat_bonus(id)
+	_stat_info_nums.text = "基础 %d%s ＝ %d ／ 上限 %d" % [
+		RPG.stat_base(id), (" ＋ 装备 %d" % bonus) if bonus != 0 else "", RPG.stat_total(id), RPG.stat_cap(id)]
+
+
+func _hide_stat_info() -> void:
+	_stat_info_title.text = "把鼠标放到属性上查看说明"
+	_stat_info_title.add_theme_color_override("font_color", C_DIM)
+	_stat_info_nums.text = ""
+
+
+## 截图用：模拟悬停在某个属性上
+func _hover_stat_by_id(id: String) -> void:
+	var idx := RPGData.stat_order.find(id)
+	if idx >= 0 and idx < _stat_box.get_child_count():
+		(_stat_box.get_child(idx) as Control).mouse_entered.emit()
 
 
 # ---------------------------------------------------------------- 中：人物 + 槽位
@@ -463,9 +516,48 @@ func _build_card() -> void:
 	_card_body.custom_minimum_size = Vector2(CARD_W - 26.0, 0)
 	box.add_child(_card_body)
 
+	# 换装对比：换成这一件之后各属性的增减（只对未装备的可装备物品显示）
+	_card_diff_head = _card_label(box, 10, C_MUTED)
+	_card_diff_up = _card_label(box, 11, Color(0.56, 0.80, 0.62))
+	_card_diff_down = _card_label(box, 11, Color(0.84, 0.55, 0.53))
+
 	_card_actions = HBoxContainer.new()
 	_card_actions.add_theme_constant_override("separation", 6)
 	box.add_child(_card_actions)
+
+
+func _card_label(parent: Control, fs: int, color: Color) -> Label:
+	var l := Label.new()
+	l.add_theme_font_size_override("font_size", fs)
+	l.add_theme_color_override("font_color", color)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(CARD_W - 26.0, 0)
+	l.visible = false
+	parent.add_child(l)
+	return l
+
+
+## 穿上这件后相对当前同槽装备的属性变化；不可装备或已装备时返回空串
+func _equip_diff(id: String, it: Dictionary) -> String:
+	var slot := str(it.get("slot", ""))
+	if slot == "" or RPG.is_equipped(id):
+		return ""
+	var cur := RPG.equipped_in(slot)
+	var cur_bonus: Dictionary = RPGData.item(cur).get("bonus", {}) if cur != "" else {}
+	var new_bonus: Dictionary = it.get("bonus", {})
+	var up: Array = []
+	var down: Array = []
+	for sid in RPGData.stat_order:
+		var k := str(sid)
+		var d := int(new_bonus.get(k, 0)) - int(cur_bonus.get(k, 0))
+		if d > 0:
+			up.append("%s +%d" % [RPGData.stat_name(k), d])
+		elif d < 0:
+			down.append("%s −%d" % [RPGData.stat_name(k), -d])
+	var head := "穿上后" if cur == "" else "换上后 · 替换 %s" % str(RPGData.item(cur).get("n", cur))
+	if up.is_empty() and down.is_empty():
+		return "%s\n属性不变" % head
+	return "%s\n%s\n%s" % [head, " · ".join(up), " · ".join(down)]
 
 
 func _fill_card(id: String) -> void:
@@ -503,6 +595,15 @@ func _fill_card(id: String) -> void:
 	for u in RPGData.bonus_lines(it.get("use", {})):
 		lines.append("使用：" + str(u))
 	_card_body.text = "\n".join(lines)
+
+	var diff := _equip_diff(id, it)
+	var diff_lines := diff.split("\n") if diff != "" else PackedStringArray()
+	_card_diff_head.visible = diff_lines.size() > 0
+	_card_diff_up.visible = diff_lines.size() > 1 and diff_lines[1] != "属性不变"
+	_card_diff_down.visible = diff_lines.size() > 2
+	_card_diff_head.text = diff_lines[0] if diff_lines.size() > 0 else ""
+	_card_diff_up.text = diff_lines[1] if _card_diff_up.visible else ""
+	_card_diff_down.text = diff_lines[2] if _card_diff_down.visible else ""
 
 	if not _card_pinned:
 		return
@@ -779,6 +880,17 @@ func _click_item_by_id(id: String) -> void:
 			return
 
 
+## 只把道具卡钉出来、不触发穿戴（截图与检查卡片内容用）
+func _preview_card_by_id(id: String) -> void:
+	var entries := RPG.entries_in(_cat)
+	var kids := _grid.get_children()
+	for i in entries.size():
+		if str(entries[i].get("id", "")) == id and i < kids.size() and kids[i] is Button:
+			_show_card_at(id, true, (kids[i] as Button).get_global_rect())
+			_render_grid()
+			return
+
+
 func _auto_test() -> void:
 	await get_tree().process_frame
 	var ok := true
@@ -871,6 +983,20 @@ func _auto_test() -> void:
 	print("[rpg-test] 读档校验 equipment=", RPG.equipment, " energy=", RPG.count_of("drink_energy"),
 		" cigarette=", RPG.count_of("cigarette"), " 条目数=", RPG.inventory.size())
 	if not eq_ok or not inv_ok:
+		ok = false
+
+	# 换装对比：未装备的可装备物品给出相对同槽的增减；已装备 / 不可装备的不给
+	RPG.reset()
+	var d1 := _equip_diff("exo_gauntlet", RPGData.item("exo_gauntlet"))
+	var d2 := _equip_diff("gloves_work", RPGData.item("gloves_work"))
+	var d3 := _equip_diff("drink_energy", RPGData.item("drink_energy"))
+	print("[rpg-test] equip_diff 外骨骼=", d1.replace("\n", " | "), " 已装备='", d2, "' 消耗品='", d3, "'")
+	if not d1.begins_with("换上后") or not d1.contains("体能 +55") or d2 != "" or d3 != "":
+		ok = false
+	RPG.unequip("hand")
+	var d4 := _equip_diff("exo_gauntlet", RPGData.item("exo_gauntlet"))
+	print("[rpg-test] equip_diff 空槽=", d4.replace("\n", " | "))
+	if not d4.begins_with("穿上后") or not d4.contains("体能 +60"):
 		ok = false
 
 	print("[rpg-test] RESULT = ", "PASS" if ok else "FAIL")

@@ -53,6 +53,28 @@ func _ready() -> void:
 	await _press(back)
 	await _shot("07_back")
 	print("[cclick] 返回后 open_id='", view.get("_open_id"), "' 总未读=", Contacts.total_unread())
+
+	# 5) 协程安全：对方正在输入时立刻切到另一个联系人。
+	#    旧实现会在协程醒来时对已释放的“正在输入”气泡 remove_child，报错并把回复加进错误的对话。
+	var rows2: VBoxContainer = view.get("_rows")
+	(rows2.get_child(0) as Button).pressed.emit()   # 打开芳姐
+	await _wait(0.2)
+	var input2: LineEdit = view.get("_input")
+	input2.text = "门锁有点松了"
+	input2.text_submitted.emit(input2.text)
+	await _wait(0.25)                               # 此刻“正在输入”气泡已出现，协程在等 TYPING_DELAY
+	(view.get("_back_btn") as Button).pressed.emit()
+	(view.get("_rows") as VBoxContainer).get_child(1).pressed.emit()   # 立刻打开苏晚晴
+	await _wait(2.2)
+	var chat_box: VBoxContainer = view.get("_chat_box")
+	print("[cclick] 切走后 当前打开=", view.get("_open_id"), " 芳姐 pending=", Contacts.has_pending("fang"),
+		" 芳姐消息数=", Contacts.messages("fang").size(), " 苏晚晴气泡节点数=", chat_box.get_child_count())
+	await _shot("08_switch_mid_typing")
+	((view.get("_rows") as VBoxContainer).get_child(0) as Button).pressed.emit()   # 回到芳姐：剩下的回复继续送达
+	await _wait(4.0)
+	print("[cclick] 回到芳姐后 pending=", Contacts.has_pending("fang"), " 消息数=", Contacts.messages("fang").size())
+	await _shot("09_resumed")
+
 	print("[cclick] 完成，截图在 ", _dir)
 	get_tree().quit()
 
