@@ -1,7 +1,7 @@
 extends Node
 ## 存档：按可用性依次尝试多个位置，真实写入探测后固定下来。
 ## 候选：res://saves（源码运行）→ 可执行文件同级 saves（导出后）→ user://（正常桌面环境）
-const SAVE_VERSION := 1
+const SAVE_VERSION := 2
 const FILE_NAME := "save.json"
 
 var _path: String = ""
@@ -69,7 +69,10 @@ func save_game() -> bool:
 	if f == null:
 		push_error("SaveSystem: 无法写入 " + _path)
 		return false
-	f.store_string(JSON.stringify(GameState.to_dict(), "  "))
+	var data: Dictionary = GameState.to_dict()
+	data["rpg"] = RPG.to_dict()
+	data["contacts"] = Contacts.to_dict()
+	f.store_string(JSON.stringify(data, "  "))
 	f.close()
 	return true
 
@@ -89,6 +92,16 @@ func load_game() -> bool:
 		push_error("SaveSystem: 存档损坏 " + _path)
 		return false
 	GameState.from_dict(parsed)
+	# v2 起多一段 RPG（属性 / 装备 / 背包）；旧档没有这段就回到初始档
+	if parsed.has("rpg"):
+		RPG.from_dict(parsed["rpg"])
+	else:
+		RPG.reset()
+	# 联系人对话同样是可选段：旧档没有就回到初始对话
+	if parsed.has("contacts"):
+		Contacts.from_dict(parsed["contacts"])
+	else:
+		Contacts.reset()
 	return true
 
 
