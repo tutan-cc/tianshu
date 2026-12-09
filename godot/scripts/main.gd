@@ -143,6 +143,11 @@ func _build_ui() -> void:
 	b_contacts.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/contacts.tscn"))
 	box.add_child(b_contacts)
 
+	var b_romance := Button.new()
+	b_romance.text = "恋爱"
+	b_romance.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/romance.tscn"))
+	box.add_child(b_romance)
+
 	var b_set := Button.new()
 	b_set.text = "设置"
 	b_set.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/settings.tscn"))

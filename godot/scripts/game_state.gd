@@ -21,6 +21,8 @@ var endings: Array = []
 var map_pref := "3d"   # 剧情结束后回到哪张地图：3d=写实街区，2d=平面图  # 已达成结局节点 id
 var xp := 0
 var bag: Dictionary = {}
+## 恋爱进度：id -> {talk: n, meal: n, gift: n, met: bool}。好感本身仍存在 bonds 里。
+var romance: Dictionary = {}
 var volume := 0.8
 var fullscreen := false    # 消耗品库存
 var buffs: Dictionary = {}  # 一次性 buff（下一局生效）
@@ -71,6 +73,7 @@ func reset() -> void:
 	items.clear()
 	flags.clear()
 	done.clear()
+	romance.clear()
 	day = 1
 	per = 0
 	node_id = ""
@@ -147,6 +150,19 @@ func metric(key: String, value: Variant) -> void:
 	metrics[key] = value
 
 
+## 恋爱页的互动计数（好感走 bonds，这里只记次数与是否见过面）
+func romance_bump(id: String, kind: String) -> void:
+	var r: Dictionary = romance.get(id, {})
+	r[kind] = int(r.get(kind, 0)) + 1
+	r["met"] = true
+	romance[id] = r
+	changed.emit()
+
+
+func romance_met(id: String) -> bool:
+	return bool((romance.get(id, {}) as Dictionary).get("met", false))
+
+
 func mark_done(id: String) -> void:
 	if not done.has(id):
 		done.append(id)
@@ -162,6 +178,7 @@ func to_dict() -> Dictionary:
 		"day": day, "per": per, "node": node_id, "shot": shot_index,
 		"achv": achv.duplicate(), "xp": xp, "endings": endings.duplicate(), "map_pref": map_pref, "metrics": metrics.duplicate(),
 		"bag": bag.duplicate(), "volume": volume, "fullscreen": fullscreen,
+		"romance": romance.duplicate(),
 	}
 
 
@@ -186,6 +203,7 @@ func from_dict(d: Dictionary) -> void:
 	bag = d.get("bag", {})
 	volume = float(d.get("volume", 0.8))
 	fullscreen = bool(d.get("fullscreen", false))
+	romance = d.get("romance", {})
 	changed.emit()
 
 ## 当前偏好的地图场景
