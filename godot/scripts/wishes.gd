@@ -5,6 +5,7 @@ extends Control
 
 const NavBar := preload("res://scripts/nav_bar.gd")
 const DATA_PATH := "res://data/wishes.json"
+const ROMANCE_PATH := "res://data/romance.json"
 
 const C_BG := Color(0.043, 0.047, 0.055)
 const C_PANEL := Color(0.075, 0.082, 0.098)
@@ -22,6 +23,10 @@ const CARD_GAP := 18.0
 const GRID_X := 70.0
 const GRID_Y := 196.0
 const PER_ROW := 4
+## 卡片墙是一块可滚动区域：上沿在分类按钮之下，下沿在总进度条之上
+const SCROLL_TOP := 192.0
+const SCROLL_BOTTOM := 632.0
+const GRID_PAD := 4.0
 
 const PANEL_W := 620.0
 const PANEL_H := 400.0
@@ -36,10 +41,12 @@ const CAT_COLOR := {
 var _cats: Array = []          # [{id, n}]
 var _order: Array = []         # 心愿 id，按数据顺序
 var _defs: Dictionary = {}     # id -> 心愿
+var _romance_ids: Array = []   # 可攻略对象 id（来自 romance.json）
 var _chip_btns: Dictionary = {}  # cat id -> Button
 var _filter := "all"
 var _in_refresh := false
 
+var _scroll: ScrollContainer
 var _grid: Control
 var _chip_row: Control
 var _overall_fill: Panel
@@ -60,11 +67,17 @@ func _ready() -> void:
 	_chip_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_chip_row)
 	_build_chips()
+	_scroll = ScrollContainer.new()
+	_scroll.position = Vector2(0, SCROLL_TOP)
+	_scroll.size = Vector2(1280, SCROLL_BOTTOM - SCROLL_TOP)
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_style_scrollbar(_scroll.get_v_scroll_bar())
+	add_child(_scroll)
 	_grid = Control.new()
-	_grid.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_grid.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(_grid)
+	_scroll.add_child(_grid)
 	_build_footer()
+	RPG.sync_game_state()   # 把剧情里涨的属性并进角色属性，心愿读到的才是最新值
 	_refresh()
 	if GameState and not GameState.changed.is_connected(_on_state_changed):
 		GameState.changed.connect(_on_state_changed)
@@ -120,6 +133,26 @@ func _load_data() -> void:
 			if not _defs.has(id):
 				_order.append(id)
 			_defs[id] = w
+	_load_romance_ids()
+
+
+## 可攻略对象名单来自恋爱页数据；读不到就退回「全部羁绊」（旧行为）并提示
+func _load_romance_ids() -> void:
+	_romance_ids = []
+	var f := FileAccess.open(ROMANCE_PATH, FileAccess.READ)
+	if f == null:
+		push_warning("Wishes: 打不开 " + ROMANCE_PATH + "，「追到手」暂按全部羁绊计算")
+		return
+	var parsed: Variant = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(parsed) != TYPE_DICTIONARY:
+		push_warning("Wishes: " + ROMANCE_PATH + " 解析失败")
+		return
+	var list: Variant = (parsed as Dictionary).get("candidates", [])
+	if list is Array:
+		for c in list:
+			if c is Dictionary and str(c.get("id", "")) != "":
+				_romance_ids.append(str(c["id"]))
 
 
 func _cat_name(cat: String) -> String:
@@ -133,17 +166,14 @@ func _cat_color(cat: String) -> Color:
 	return CAT_COLOR.get(cat, Color(0.6, 0.65, 0.7))
 
 
-## 目标的当前值：全部从 GameState 现算，所以心愿不会和数值脱节
+## 目标的当前值：全部从 GameState / RPG 现算，所以心愿不会和数值脱节
 func _metric_value(m: Dictionary) -> float:
-	match str(m.get("kind", "")):
+	var kind := str(m.get("kind", ""))
+	if RPGData.stats.has(kind):
+		return float(RPG.stat_total(kind))   # 体能 / 智慧 / 魅力 / 酒量 / 道德：与角色属性页同一套
+	match kind:
 		"cash":
 			return float(GameState.cash)
-		"cha":
-			return float(GameState.cha)
-		"phy":
-			return float(GameState.phy)
-		"int":
-			return float(GameState.intel)
 		"level":
 			return float(GameState.level())
 		"day":
@@ -161,12 +191,18 @@ func _metric_value(m: Dictionary) -> float:
 		"bond":
 			return float(int(GameState.bonds.get(str(m.get("id", "")), 0)))
 		"romance":
+			# 只算可攻略对象：妹妹、房东这类羁绊刷满也不算「追到手」
 			var best := 0
-			for k in GameState.bonds.keys():
-				best = maxi(best, int(GameState.bonds[k]))
+			var ids: Array = _romance_ids if not _romance_ids.is_empty() else GameState.bonds.keys()
+			for k in ids:
+				best = maxi(best, int(GameState.bonds.get(str(k), 0)))
 			return float(best)
 		"item":
-			return 1.0 if GameState.items.has(str(m.get("id", ""))) else 0.0
+			var item_id := str(m.get("id", ""))
+			return 1.0 if (GameState.items.has(item_id) or RPG.count_of(item_id) > 0) else 0.0
+		"slot":
+			# 装备槽里有东西 = 1。「买下第一辆车」用它：开局载具槽是空的
+			return 1.0 if RPG.equipped_in(str(m.get("id", ""))) != "" else 0.0
 	return 0.0
 
 
@@ -278,8 +314,15 @@ func _refresh() -> void:
 		var col := shown % PER_ROW
 		var row := shown / PER_ROW
 		_mk_card(str(id), w, Vector2(GRID_X + float(col) * (CARD_W + CARD_GAP),
-			GRID_Y + float(row) * (CARD_H + CARD_GAP)))
+			GRID_PAD + float(row) * (CARD_H + CARD_GAP)))
 		shown += 1
+
+	# 卡片墙内容高度：超过可视区就出现滚动条，不会压住底部总进度。
+	# 要同时改 custom_minimum_size：只改 size 的话滚动容器不会重新计算滚动范围。
+	var rows := int(ceil(float(shown) / float(PER_ROW)))
+	var content_h := maxf(GRID_PAD * 2.0 + float(rows) * (CARD_H + CARD_GAP) - CARD_GAP, 80.0)
+	_grid.custom_minimum_size = Vector2(1280.0, content_h)
+	_grid.size = Vector2(1280.0, content_h)
 
 	var done_n := 0
 	for id in _order:
@@ -291,7 +334,7 @@ func _refresh() -> void:
 	if _overall_label:
 		_overall_label.text = "已达成 %d / %d · 平均完成 %d%%" % [done_n, _order.size(), int(round(avg * 100.0))]
 	if shown == 0:
-		_mk_label(_grid, "这个分类还没有心愿", Vector2(GRID_X, GRID_Y + 40), Vector2(400, 24), 14, C_DIM)
+		_mk_label(_grid, "这个分类还没有心愿", Vector2(GRID_X, 40), Vector2(400, 24), 14, C_DIM)
 
 
 func _refresh_chips() -> void:
@@ -314,7 +357,7 @@ func _mk_card(id: String, w: Dictionary, pos: Vector2) -> void:
 	var root := Control.new()
 	root.position = pos
 	root.size = Vector2(CARD_W, CARD_H)
-	root.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.mouse_filter = Control.MOUSE_FILTER_PASS   # 滚轮要能穿过卡片，滚到下面的列表
 	root.gui_input.connect(func(ev: InputEvent) -> void:
 		if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 			_open_detail(id))
@@ -380,9 +423,23 @@ func _claim_if_done(w: Dictionary) -> bool:
 	GameState.mark_wish(id)
 	var r = w.get("reward", {})
 	if r is Dictionary and not (r as Dictionary).is_empty():
-		GameState.apply(r)
+		_grant_reward(r)
 	Toast.notify("心愿达成：%s" % str(w.get("n", "")))
 	return true
+
+
+## 奖励分流：五维属性直接加到角色属性（心愿读的就是它），其余（现金 / 道具 / 标记 / 羁绊）走剧情数值。
+## 不能两边都加——角色属性会把剧情数值的增量再并一次，就重复了。
+func _grant_reward(r: Dictionary) -> void:
+	var story := {}
+	for k in r.keys():
+		var key := str(k)
+		if RPGData.stats.has(key):
+			RPG.add_stat(key, int(r[k]))
+		else:
+			story[key] = r[k]
+	if not story.is_empty():
+		GameState.apply(story)
 
 
 # ---------------------------------------------------------------- 详情
@@ -486,12 +543,10 @@ func _reward_text(w: Dictionary) -> String:
 	var rd: Dictionary = r
 	if rd.has("cash"):
 		parts.append("现金 +%s" % _fmt(float(rd["cash"])))
-	if rd.has("cha"):
-		parts.append("魅力 +%d" % int(rd["cha"]))
-	if rd.has("phy"):
-		parts.append("体魄 +%d" % int(rd["phy"]))
-	if rd.has("int"):
-		parts.append("智慧 +%d" % int(rd["int"]))
+	for sid in RPGData.stat_order:
+		var key := str(sid)
+		if rd.has(key):
+			parts.append("%s +%d" % [RPGData.stat_name(key), int(rd[key])])
 	if rd.has("item"):
 		parts.append("道具 %s" % str(rd["item"]))
 	if rd.has("flags") and rd["flags"] is Array:
@@ -500,6 +555,27 @@ func _reward_text(w: Dictionary) -> String:
 
 
 # ---------------------------------------------------------------- 小工具
+
+## 滚动条换成暗色细条（Godot 默认的浅灰条在暗色界面里太跳）
+func _style_scrollbar(bar: VScrollBar) -> void:
+	if bar == null:
+		return
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(0, 0, 0, 0)
+	track.content_margin_left = 3
+	track.content_margin_right = 3
+	bar.add_theme_stylebox_override("scroll", track)
+	var grab := StyleBoxFlat.new()
+	grab.bg_color = Color(0.32, 0.34, 0.38, 0.55)
+	grab.set_corner_radius_all(3)
+	grab.content_margin_left = 3
+	grab.content_margin_right = 3
+	bar.add_theme_stylebox_override("grabber", grab)
+	var grab_hi := grab.duplicate() as StyleBoxFlat
+	grab_hi.bg_color = Color(0.45, 0.48, 0.53, 0.75)
+	bar.add_theme_stylebox_override("grabber_highlight", grab_hi)
+	bar.add_theme_stylebox_override("grabber_pressed", grab_hi)
+
 
 ## 细进度条：用 Panel + StyleBoxFlat 画。ProgressBar 会按主题最小高度把 8px 的条撑高，压住下面的数字。
 func _mk_bar(parent: Control, pos: Vector2, sz: Vector2, ratio: float, color: Color) -> Panel:
@@ -657,6 +733,92 @@ func _auto_test() -> void:
 		fails += 1
 		print("[wishes-test] FAIL 超目标时进度应封顶 1.0")
 
+	# ---- 全新存档下不应有心愿已经达成（否则一进页面就白领奖）----
+	RPG.reset()
+	GameState.reset()
+	for id in _order:
+		if _progress(_defs[str(id)]) >= 1.0:
+			fails += 1
+			print("[wishes-test] FAIL 开局就达成：%s" % str(id))
+
+	# ---- 五维心愿读角色属性（RPG），不是剧情数值 ----
+	var fit: Dictionary = _defs["fit"]
+	var want := float(RPG.stat_total("phy")) / float((fit["metric"] as Dictionary)["target"])
+	GameState.phy = 999   # 剧情数值再高也不该影响
+	if absf(_progress(fit) - want) > 0.001 or want <= 0.0 or want >= 1.0:
+		fails += 1
+		print("[wishes-test] FAIL 五维心愿应读角色属性：%f vs %f" % [_progress(fit), want])
+	GameState.phy = 0
+
+	# ---- 「追到手」只算可攻略对象 ----
+	if _romance_ids.is_empty() or _romance_ids.has("guo") or _romance_ids.has("fang"):
+		fails += 1
+		print("[wishes-test] FAIL 可攻略名单异常：", _romance_ids)
+	GameState.bonds["guo"] = 100
+	GameState.bonds["fang"] = 100
+	if _progress(_defs["love"]) != 0.0:
+		fails += 1
+		print("[wishes-test] FAIL 妹妹/房东的羁绊不应算进「追到手」")
+	GameState.bonds["su"] = 100
+	if _progress(_defs["love"]) < 1.0:
+		fails += 1
+		print("[wishes-test] FAIL 可攻略对象满好感应达成")
+	GameState.reset()
+
+	# ---- item 判据：剧情道具与装备背包都认 ----
+	if _metric_value({ "kind": "item", "id": "moto_used" }) != 1.0 \
+			or _metric_value({ "kind": "item", "id": "no_such_item" }) != 0.0:
+		fails += 1
+		print("[wishes-test] FAIL item 判据没认出装备背包")
+	GameState.apply({ "item": "badge" })
+	if _metric_value({ "kind": "item", "id": "badge" }) != 1.0:
+		fails += 1
+		print("[wishes-test] FAIL item 判据没认出剧情道具")
+	GameState.reset()
+
+	# ---- 「买车」= 装备任意载具；开局载具槽是空的 ----
+	if _progress(_defs["car"]) != 0.0:
+		fails += 1
+		print("[wishes-test] FAIL 开局载具槽应为空")
+	if not RPG.equip("moto_used") or _progress(_defs["car"]) < 1.0:
+		fails += 1
+		print("[wishes-test] FAIL 装上载具后「买车」应达成")
+	RPG.reset()
+
+	# ---- 奖励分流：五维加到角色属性，不动剧情数值 ----
+	GameState.reset()
+	var base_before := RPG.stat_base("phy")
+	var gs_phy := GameState.phy
+	var gs_cash := GameState.cash
+	_grant_reward({ "cash": 100, "phy": 5, "int": 3 })
+	if RPG.stat_base("phy") != base_before + 5 or GameState.phy != gs_phy or GameState.cash != gs_cash + 100:
+		fails += 1
+		print("[wishes-test] FAIL 奖励分流不对：角色体能=%d 剧情体魄=%d 现金=%d" % [
+			RPG.stat_base("phy"), GameState.phy, GameState.cash])
+	RPG.reset()
+	GameState.reset()
+
+	# ---- 卡片墙可滚动：临时加到 9 条，第 3 行在滚动内容里，不压住底部 ----
+	var keep_defs := _defs.duplicate()
+	var keep_order := _order.duplicate()
+	_defs["tmp9"] = keep_defs["house"]
+	_order.append("tmp9")
+	_filter = "all"
+	_refresh()
+	var third_row_bottom := GRID_PAD + 2.0 * (CARD_H + CARD_GAP) + CARD_H
+	var last_card := _grid.get_child(_grid.get_child_count() - 1) as Control
+	if _grid.size.y < third_row_bottom or _grid.size.y <= _scroll.size.y \
+			or last_card.position.y + CARD_H > _grid.size.y \
+			or _scroll.position.y + _scroll.size.y > 648.0:
+		fails += 1
+		print("[wishes-test] FAIL 卡片墙没有正确滚动：content=%s viewport=%s last=%s" % [
+			_grid.size, _scroll.size, last_card.position])
+	_defs = keep_defs
+	_order = keep_order
+	_refresh()
+
+	RPG.reset()
+	GameState.reset()
 	print("[wishes-test] %s（%d 项失败）" % ["PASS" if fails == 0 else "FAIL", fails])
 	get_tree().quit(1 if fails > 0 else 0)
 
