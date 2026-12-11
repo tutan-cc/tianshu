@@ -256,6 +256,7 @@ func _on_nav(tab: String, scene: String) -> void:
 	if tab == "心愿":
 		return
 	if scene != "":
+		SaveSystem.save_game()   # 离开页面时把这一页的改动落盘，自动存档才跟得上
 		get_tree().change_scene_to_file(scene)
 		return
 	Toast.notify("「%s」还没接入这个分支" % tab)

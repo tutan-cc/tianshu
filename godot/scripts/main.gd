@@ -119,7 +119,8 @@ func _build_ui() -> void:
 	if not info.is_empty():
 		_btn_continue.text = "继续游戏（Day %d · 已完成 %d 节点 · 成就 %d）" % [
 			int(info["day"]), int(info["done"]), int(info["achv"])]
-	_btn_continue.disabled = not SaveSystem.has_save()
+	# 以「能不能读」为准：损坏的存档不让点继续，去存档页删除或从备份恢复
+	_btn_continue.disabled = info.is_empty()
 	_btn_continue.pressed.connect(_on_continue)
 	box.add_child(_btn_continue)
 
@@ -152,6 +153,11 @@ func _build_ui() -> void:
 	b_wishes.text = "心愿"
 	b_wishes.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/wishes.tscn"))
 	box.add_child(b_wishes)
+
+	var b_save := Button.new()
+	b_save.text = "存档"
+	b_save.pressed.connect(func(): get_tree().change_scene_to_file("res://scenes/save.tscn"))
+	box.add_child(b_save)
 
 	var b_set := Button.new()
 	b_set.text = "设置"

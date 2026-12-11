@@ -10,7 +10,7 @@ const TABS := [
 	{ "n": "心愿", "scene": "res://scenes/wishes.tscn" },
 	{ "n": "恋爱", "scene": "res://scenes/romance.tscn" },
 	{ "n": "联系人", "scene": "res://scenes/contacts.tscn" },
-	{ "n": "存档", "scene": "" },
+	{ "n": "存档", "scene": "res://scenes/save.tscn" },
 ]
 
 const C_TEXT := Color(0.91, 0.93, 0.95)
