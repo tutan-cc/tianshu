@@ -38,6 +38,9 @@ var _chat_box: VBoxContainer
 var _reply_box: VBoxContainer
 var _input: LineEdit
 var _send_btn: Button
+var _drafts := {}
+var _unread_only := false
+var _unread_button: Button
 var _open_id := ""
 var _typing := false
 ## 每次开始送达 +1；协程醒来发现 run 变了就说明对话已切换/关闭，直接退出
@@ -134,6 +137,17 @@ func _build_panel() -> void:
 func _build_list() -> void:
 	var title := _mk_label(_list_view, "联系人", Vector2(0, 14), Vector2(PANEL_SIZE.x, 28), 19, C_TEXT, HORIZONTAL_ALIGNMENT_CENTER)
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_unread_button = Button.new()
+	_unread_button.flat = true
+	_unread_button.position = Vector2(PANEL_SIZE.x - 126, 10)
+	_unread_button.size = Vector2(116, 34)
+	_unread_button.add_theme_font_size_override("font_size", 13)
+	_unread_button.pressed.connect(func():
+		_unread_only = not _unread_only
+		(_rows.get_parent() as ScrollContainer).scroll_vertical = 0
+		_render_rows()
+	)
+	_list_view.add_child(_unread_button)
 
 	var rule := ColorRect.new()
 	rule.color = Color(0.36, 0.38, 0.42)
@@ -159,8 +173,21 @@ func _render_rows() -> void:
 	for c in _rows.get_children():
 		_rows.remove_child(c)
 		c.queue_free()
+	var total := 0
 	for id in Contacts.ids():
-		_rows.add_child(_make_row(str(id)))
+		var count := Contacts.unread(str(id))
+		total += count
+		if not _unread_only or count > 0:
+			_rows.add_child(_make_row(str(id)))
+	_unread_button.text = "显示全部" if _unread_only else "未读消息 · %d" % total
+	if _unread_only and total == 0:
+		var empty := Label.new()
+		empty.text = "消息已全部读完"
+		empty.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		empty.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		empty.custom_minimum_size.y = 100
+		empty.add_theme_color_override("font_color", C_MUTED)
+		_rows.add_child(empty)
 
 
 func _make_row(id: String) -> Button:
@@ -179,6 +206,9 @@ func _make_row(id: String) -> Button:
 	_mk_label(btn, str(info.get("n", id)), Vector2(84, 13), Vector2(280, 22), 16, C_TEXT)
 	# 预览宽度收到时间文字之前（时间从 x=376 开始），长消息省略号不会压到时间上
 	var preview := _mk_label(btn, str(last.get("t", "")), Vector2(84, 40), Vector2(284, 18), 12, C_MUTED)
+	if _drafts.has(id):
+		preview.text = "[草稿] " + str(_drafts[id])
+		preview.add_theme_color_override("font_color", Color("#e0ba78"))
 	preview.clip_text = true
 	preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_mk_label(btn, str(last.get("time", "")), Vector2(376, 15), Vector2(88, 16), 10, C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -351,7 +381,10 @@ func _open_chat(id: String) -> void:
 	if not Contacts.state.has(id):
 		return
 	_cancel_delivery()
+	_store_draft()
 	_open_id = id
+	_input.text = str(_drafts.get(id, ""))
+	_input.caret_column = _input.text.length()
 	Contacts.viewing_id = id
 	Contacts.mark_read(id)   # 打开即已读；changed 会在下面统一重画
 	var info: Dictionary = Contacts.info(id)
@@ -372,7 +405,18 @@ func _open_chat(id: String) -> void:
 		_deliver_pending()
 
 
+func _store_draft() -> void:
+	if _open_id == "":
+		return
+	if _input.text.strip_edges().is_empty() or not Contacts.state.has(_open_id):
+		_drafts.erase(_open_id)
+	else:
+		_drafts[_open_id] = _input.text
+
+
 func _close_chat() -> void:
+	_store_draft()
+	_input.clear()
 	_cancel_delivery()
 	_open_id = ""
 	Contacts.viewing_id = ""
@@ -580,6 +624,7 @@ func _on_send_text(text: String) -> void:
 	if not bool(res.get("ok", false)):
 		Toast.notify("这句话太长了，换个说法")
 		return
+	_drafts.erase(id)
 	_input.text = ""
 	_input.release_focus()
 	_after_my_message(id, int(res.get("bond", 0)))

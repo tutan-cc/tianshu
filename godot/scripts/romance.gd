@@ -219,7 +219,7 @@ func _mk_summary_card(known: int, total: int, pos: Vector2) -> void:
 	root.add_child(panel)
 	_mk_label(panel, "已认识 %d / %d" % [known, total], Vector2(16, 96), Vector2(CARD_W - 32, 28), 20,
 		C_MUTED, HORIZONTAL_ALIGNMENT_CENTER)
-	var tip := _mk_label(panel, "在剧情或联系人里遇见她，\n好感涨到 100 就能解锁「恋人」",
+	var tip := _mk_label(panel, "在剧情或联系人里遇见她，\n查看详情，了解下一阶段",
 		Vector2(18, 132), Vector2(CARD_W - 36, 44), 11, C_DIM, HORIZONTAL_ALIGNMENT_CENTER)
 	tip.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
@@ -444,6 +444,12 @@ func _fill_detail(id: String) -> void:
 	# 好感条
 	_mk_label(panel, "好感 %d / 100" % bond, Vector2(24, 240),
 		Vector2(300, 18), 13, C_TEXT)
+	var next_index := _stage_index(bond) + 1
+	var goal := "好感已满" if bond >= 100 else "已达最高阶段 · 距满好感还差 %d" % (100 - bond)
+	if next_index < _stages.size():
+		var upcoming: Dictionary = _stages[next_index]
+		goal = "距「%s」还差 %d 点好感" % [upcoming["n"], int(upcoming["min"]) - bond]
+	_mk_label(panel, goal, Vector2(240, 240), Vector2(356, 18), 12, C_BAR, HORIZONTAL_ALIGNMENT_RIGHT)
 	var bar := ProgressBar.new()
 	bar.position = Vector2(24, 262)
 	bar.size = Vector2(572, 10)
@@ -477,11 +483,15 @@ func _fill_detail(id: String) -> void:
 	for a in _actions:
 		var act: Dictionary = a
 		var cost := int(act.get("cash", 0))
-		var label := "%s  +%d" % [str(act.get("n", "")), int(act.get("bond", 0))]
+		var gain := mini(100 - bond, int(act.get("bond", 0)))
+		var label := "%s  +%d" % [str(act.get("n", "")), gain]
 		if cost > 0:
 			label += "  ¥%d" % cost
 		var btn := _mk_button(panel, label, Vector2(bx, 330), Vector2(184, 38))
-		if cost > int(GameState.cash):
+		if bond >= 100:
+			btn.disabled = true
+			btn.tooltip_text = "好感已满"
+		elif cost > int(GameState.cash):
 			btn.disabled = true
 			btn.tooltip_text = "现金不够（需要 ¥%d，现有 ¥%d）" % [cost, int(GameState.cash)]
 		btn.pressed.connect(_on_action.bind(id, act))
@@ -495,15 +505,21 @@ func _fill_detail(id: String) -> void:
 
 
 func _on_action(id: String, act: Dictionary) -> void:
+	var before := _bond(id)
+	if before >= 100:
+		return
 	var cost := int(act.get("cash", 0))
 	if cost > int(GameState.cash):
 		Toast.notify("现金不够：%s 需要 ¥%d" % [str(act.get("n", "")), cost])
 		return
-	if cost > 0:
-		GameState.apply({ "cash": -cost })
-	GameState.apply({ "bond": { id: int(act.get("bond", 0)) } })
+	var gain := mini(100 - before, int(act.get("bond", 0)))
+	GameState.apply({ "cash": -cost, "bond": { id: gain } })
 	GameState.romance_bump(id, str(act.get("id", "talk")))
-	Toast.notify("%s：%s  +%d" % [_display_name(id), str(act.get("n", "")), int(act.get("bond", 0))])
+	var after := _bond(id)
+	var feedback := "%s · 好感 +%d" % [_display_name(id), after - before]
+	if _stage_index(after) > _stage_index(before):
+		feedback += "　关系升至「%s」" % _stage(after)["n"]
+	Toast.notify(feedback)
 	_fill_detail(id)
 
 

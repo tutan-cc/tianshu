@@ -27,6 +27,9 @@ const LINE_N := 6
 const BTN_Y := CARD_H - 46.0
 
 var _cards: Array = []        # [{index, status, lines: Array, meta, save, load, del}]
+var _confirm_timer: Timer
+var _warning: Label
+var _cancel_button: Button
 var _pending := ""            # 等待第二次点击的按钮 key（空 = 没有）
 var _pending_label := ""
 var _path_label: Label
@@ -48,6 +51,13 @@ func _ready() -> void:
 	for i in SaveSystem.SLOT_COUNT + 1:
 		_cards.append(_mk_card(i))
 	_build_path()
+	_warning = _mk_label(self, "", Vector2(GRID_X, 574), Vector2(880, 32), 14, C_WARN)
+	_cancel_button = _mk_button(self, "取消  Esc", Vector2(GRID_X + 900, 574), Vector2(124, 32))
+	_cancel_button.pressed.connect(_cancel_pending)
+	_confirm_timer = Timer.new()
+	_confirm_timer.one_shot = true
+	_confirm_timer.timeout.connect(_cancel_pending)
+	add_child(_confirm_timer)
 	_refresh()
 	if _testing:
 		_auto_test()
@@ -195,13 +205,39 @@ func _lines(index: int, info: Dictionary) -> Array:
 
 # ---------------------------------------------------------------- 二次确认
 
+func _unhandled_input(event: InputEvent) -> void:
+	if _pending != "" and event.is_action_pressed("ui_cancel"):
+		_cancel_pending()
+		get_viewport().set_input_as_handled()
+
+
+func _cancel_pending() -> void:
+	_confirm_timer.stop()
+	_pending = ""
+	_apply_pending()
+
+
 func _arm(key: String, label: String) -> void:
+	_confirm_timer.start(8.0)
 	_pending = key
 	_pending_label = label
 	_apply_pending()
 
 
 func _apply_pending() -> void:
+	_cancel_button.visible = _pending != ""
+	_warning.text = ""
+	if _pending != "":
+		var action := _pending_label.trim_prefix("再点一次")
+		var slot := _slot_name(_pending.to_int())
+		var risk := "现有存档将被覆盖"
+		if _pending == "del0":
+			risk = "将同时重置当前游戏进度"
+		elif _pending.begins_with("del"):
+			risk = "此操作无法撤销"
+		elif _pending.begins_with("load"):
+			risk = "当前进度将被替换"
+		_warning.text = "%s「%s」？%s。请在 8 秒内再次点击确认。" % [action, slot, risk]
 	for c in _cards:
 		var index: int = c["index"]
 		(c["save"] as Button).text = _pending_label if _pending == "save%d" % index else ("立即保存" if index == 0 else "保存")
@@ -212,7 +248,7 @@ func _apply_pending() -> void:
 ## 返回 true 表示这次点击已经生效（要么不需要确认，要么是第二次点击）
 func _confirmed(key: String, label: String) -> bool:
 	if _pending == key:
-		_pending = ""
+		_cancel_pending()
 		return true
 	_arm(key, label)
 	return false
@@ -224,6 +260,7 @@ func _on_save(index: int) -> void:
 	# 自动存档与空槽直接写（没有旧进度可覆盖）；覆盖手动槽才要两次点击
 	if index != 0 and not _info_for(index).is_empty() and not _confirmed("save%d" % index, "再点一次覆盖"):
 		return
+	_cancel_pending()
 	var ok := SaveSystem.save_game() if index == 0 else SaveSystem.save_slot(index)
 	Toast.notify("已保存到%s" % _slot_name(index) if ok else "保存失败：没有可写的位置")
 	_refresh()

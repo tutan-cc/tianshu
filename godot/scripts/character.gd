@@ -40,6 +40,9 @@ const SLOT_OFFSET := {
 	"acc": Vector2(186, 205),
 }
 
+var _slot_filter := ""
+var _inventory_summary: Label
+var _inventory_scroll: ScrollContainer
 var _cat := "all"
 
 var _stat_box: VBoxContainer
@@ -308,6 +311,8 @@ func _render_slots() -> void:
 		_mk_label(btn, str(s.get("n", sid)) if equipped != "" else "空", Vector2(-10, SLOT_SIZE), Vector2(76, 14), 9,
 			C_MUTED if equipped != "" else Color(0.28, 0.30, 0.34), HORIZONTAL_ALIGNMENT_CENTER)
 
+		if equipped == "":
+			btn.tooltip_text = "查看可穿戴的%s" % RPGData.slot_name(sid)
 		btn.pressed.connect(_on_slot.bind(sid, btn))
 		if equipped != "":
 			btn.mouse_entered.connect(_hover_item.bind(equipped, btn))
@@ -317,7 +322,7 @@ func _render_slots() -> void:
 func _on_slot(sid: String, btn: Button) -> void:
 	var id := RPG.equipped_in(sid)
 	if id == "":
-		Toast.notify("「%s」还没有装备" % RPGData.slot_name(sid))
+		_on_cat("all", sid)
 		return
 	_click_item(id, btn)
 
@@ -330,6 +335,8 @@ func _build_items() -> void:
 
 	_mk_label(panel, "道具", Vector2(22, 16), Vector2(120, 26), 18, C_TEXT)
 
+	_inventory_summary = _mk_label(panel, "", Vector2(106, 16), Vector2(394, 26),
+		12, C_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
 	_tabs = HBoxContainer.new()
 	_tabs.position = Vector2(20, 52)
 	_tabs.size = Vector2(486, 22)
@@ -337,6 +344,7 @@ func _build_items() -> void:
 	panel.add_child(_tabs)
 
 	var scroll := ScrollContainer.new()
+	_inventory_scroll = scroll
 	scroll.position = Vector2(20, 88)
 	scroll.size = Vector2(488, 436)
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -355,7 +363,7 @@ func _render_tabs() -> void:
 		c.queue_free()
 	for c in RPGData.categories:
 		var cid := str(c.get("id", ""))
-		var active := cid == _cat
+		var active := cid == _cat and _slot_filter == ""
 		var b := Button.new()
 		b.text = str(c.get("n", cid))
 		b.flat = true
@@ -374,7 +382,9 @@ func _render_tabs() -> void:
 			b.add_child(under)
 
 
-func _on_cat(cid: String) -> void:
+func _on_cat(cid: String, slot_id: String = "") -> void:
+	_slot_filter = slot_id
+	_inventory_scroll.scroll_vertical = 0
 	_cat = cid
 	_card_pinned = false
 	_card_item = ""
@@ -392,7 +402,14 @@ func _render_grid() -> void:
 		var id := str(e.get("id", ""))
 		if not RPGData.has_item(id) or int(e.get("n", 0)) <= 0:
 			continue
+		if _slot_filter != "" and str(RPGData.item(id).get("slot", "")) != _slot_filter:
+			continue
 		entries.append(e)
+	if _slot_filter != "":
+		var count_text := "%d 件可穿戴" % entries.size() if entries.size() else "暂无可穿戴装备"
+		_inventory_summary.text = "%s · %s　点击「全部」返回" % [RPGData.slot_name(_slot_filter), count_text]
+	else:
+		_inventory_summary.text = "%d 种道具　·　点击空槽筛选装备" % entries.size()
 	for e in entries:
 		_grid.add_child(_make_tile(e))
 	var pad := maxi(0, MIN_CELLS - entries.size())
@@ -609,6 +626,7 @@ func _fill_card(id: String) -> void:
 	if not _card_pinned:
 		return
 	if RPG.is_equipped(id):
+		_card_actions.add_child(_card_button("同槽", _on_cat.bind("all", RPG.item_slot(id))))
 		_card_actions.add_child(_card_button("卸下", func(): RPG.unequip(RPG.item_slot(id))))
 	elif str(it.get("slot", "")) != "":
 		_card_actions.add_child(_card_button("装备", func(): RPG.equip(id)))

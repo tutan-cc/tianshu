@@ -43,6 +43,8 @@ var _order: Array = []         # 心愿 id，按数据顺序
 var _defs: Dictionary = {}     # id -> 心愿
 var _romance_ids: Array = []   # 可攻略对象 id（来自 romance.json）
 var _chip_btns: Dictionary = {}  # cat id -> Button
+var _unfinished_only := false
+var _status_chip: Button
 var _filter := "all"
 var _in_refresh := false
 
@@ -277,10 +279,16 @@ func _build_chips() -> void:
 		btn.pressed.connect(_on_chip.bind(id))
 		_chip_btns[id] = btn
 		x += 100.0
+	_status_chip = _mk_chip("只看未达成", Vector2(GRID_X + 888, 160), 164)
+	_status_chip.pressed.connect(func():
+		_unfinished_only = not _unfinished_only
+		_on_chip(_filter)
+	)
 
 
 func _on_chip(id: String) -> void:
 	_filter = id
+	_scroll.scroll_vertical = 0
 	_refresh()
 
 
@@ -306,11 +314,16 @@ func _refresh() -> void:
 	_refresh_chips()
 
 	var shown := 0
+	var remaining := 0
 	var sum := 0.0
 	for id in _order:
 		var w: Dictionary = _defs[id]
 		sum += _progress(w)
 		if _filter != "all" and str(w.get("cat", "")) != _filter:
+			continue
+		if not GameState.wish_claimed(str(id)):
+			remaining += 1
+		elif _unfinished_only:
 			continue
 		var col := shown % PER_ROW
 		var row := shown / PER_ROW
@@ -334,8 +347,11 @@ func _refresh() -> void:
 		_overall_fill.size = Vector2(maxf(2.0, 560.0 * clampf(avg, 0.0, 1.0)), 8.0)
 	if _overall_label:
 		_overall_label.text = "已达成 %d / %d · 平均完成 %d%%" % [done_n, _order.size(), int(round(avg * 100.0))]
+	_status_chip.text = "显示全部状态" if _unfinished_only else "只看未达成 · %d" % remaining
+	_status_chip.add_theme_color_override("font_color", C_GOLD if _unfinished_only else C_MUTED)
 	if shown == 0:
-		_mk_label(_grid, "这个分类还没有心愿", Vector2(GRID_X, 40), Vector2(400, 24), 14, C_DIM)
+		var message := "当前分类的心愿已全部达成" if _unfinished_only else "这个分类还没有心愿"
+		_mk_label(_grid, message, Vector2(GRID_X, 40), Vector2(400, 24), 14, C_DIM)
 
 
 func _refresh_chips() -> void:
