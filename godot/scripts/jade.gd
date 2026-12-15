@@ -3,6 +3,10 @@ extends Control
 ## 售价固定；切开后的实际价值由种子决定。按最终盈亏定档。
 ## 玩法契约（不要删）：GameState.metric / GameState.apply / SaveSystem.save_game / 回 map2d。
 
+const JadeStone = preload("res://scripts/jade_stone.gd")
+const JadeStage = preload("res://scripts/jade_stage.gd")
+const JadeAudio = preload("res://scripts/jade_audio.gd")
+
 const ROUNDS := 3
 const STONES_PER_ROUND := 3
 const STONE_SCALE := 1.9
@@ -34,8 +38,16 @@ const SKIN_BAD := [
 	"老象皮·翻砂乱，色根不明",
 ]
 
+const PROFIT_OK := 20
+const PROFIT_PERFECT := 80
+
 var _round := 1
 var _cash := 0
+var _best_delta := 0
+var _settled_total := 0
+var _choices: Array[Button] = []
+var _target: Label
+var _progress: ProgressBar
 var _done := false
 var _autoplay := false
 var _seed := 4242
@@ -63,6 +75,9 @@ var _audio: JadeAudio
 
 func _ready() -> void:
 	_autoplay = OS.get_environment("TIANSHU_AUTOPLAY") == "1"
+	# 普通游戏每局换料，演示与回归测试仍使用固定种子。
+	if not _autoplay and OS.get_environment("TIANSHU_JADE_DEMO").is_empty() and OS.get_environment("TIANSHU_SHOT").is_empty():
+		_seed = RandomNumberGenerator.new().randi() & 0x7fffffff
 	_stage = JadeStage.new()
 	_stage.name = "Stage"
 	add_child(_stage)
@@ -285,8 +300,6 @@ func _on_cut() -> void:
 	n.play_cut()
 	await get_tree().create_timer(0.62).timeout
 	_settle(_sel, "cut")
-	_busy = false
-	_phase = "pick"
 
 
 func _on_sell() -> void:
@@ -303,8 +316,6 @@ func _on_sell() -> void:
 	_audio.play("select", 0.85, -2.0)
 	await get_tree().create_timer(0.5).timeout
 	_settle(_sel, "sell")
-	_busy = false
-	_phase = "pick"
 
 
 func _settle(i: int, action: String) -> void:
@@ -315,13 +326,16 @@ func _settle(i: int, action: String) -> void:
 	var value := int(s["value"])
 	var delta := 0
 	if action == "sell":
-		delta = int(round(float(price) * 1.12)) - price
+		delta = _sell_price(price) - price
 	else:
 		delta = value - price
 	s["settled"] = true
 	s["action"] = action
 	s["settle_delta"] = delta
 	_cash += delta
+	_best_delta = maxi(_best_delta, delta)
+	_settled_total += 1
+	_stage.reset_focus()
 	var qn: String = str(JadeStone.look_of(str(s["quality"]))["name"])
 	if action == "sell":
 		_log.append("R%d 石头 %d 卖了：%+d" % [_round, i + 1, delta])
@@ -335,13 +349,12 @@ func _settle(i: int, action: String) -> void:
 		_audio.play("win")
 	else:
 		_audio.play("lose")
-	if _all_settled():
-		_sel = -1
-		_refresh_ui()
-		_end_round()
-		return
 	_sel = -1
+	_busy = false
+	_phase = "round" if _all_settled() else "pick"
 	_refresh_ui()
+	if _phase == "round":
+		_end_round()
 
 
 func _all_settled() -> bool:
@@ -367,15 +380,12 @@ func _finish() -> void:
 	_done = true
 	_phase = "done"
 	var tier := "miss"
-	if _cash >= 80:
+	if _cash >= PROFIT_PERFECT:
 		tier = "perfect"
-	elif _cash >= 20:
+	elif _cash >= PROFIT_OK:
 		tier = "ok"
 	print("[jade] profit=%d tier=%s" % [_cash, tier])
-	var best := 0
-	for st in _stones:
-		best = maxi(best, int(st.get("settle_delta", 0)))
-	GameState.metric("jade_best_stone", float(best))
+	GameState.metric("jade_best_stone", float(_best_delta))
 	match tier:
 		"perfect": GameState.apply({"cash": 30, "int": 6})
 		"ok": GameState.apply({"cash": 12, "int": 3})
@@ -399,10 +409,10 @@ func _play_ending(tier: String) -> void:
 			title = "小赚一笔"
 			sub = "看得准 · 稳着来"
 			reward = "现金 +12 ｜ 智力 +3"
-	_show_big_card(title, sub, "本局盈亏 %+d\n%s" % [_cash, reward], GOOD if tier != "miss" else BAD)
+	_show_big_card(title, sub, "本局盈亏 %+d　·　单石最高盈利 +%d\n%s" % [_cash, _best_delta, reward], GOOD if tier != "miss" else BAD)
 	_audio.duck_bgm()
 	_audio.play("result")
-	await get_tree().create_timer(2.4 if not _autoplay else 0.6).timeout
+	await get_tree().create_timer(3.6 if not _autoplay else 0.6).timeout
 	get_tree().change_scene_to_file("res://scenes/map2d.tscn")
 
 
@@ -485,7 +495,7 @@ func _build_ui() -> void:
 	title.position = Vector2(34, 18)
 	add_child(title)
 
-	var sub := _label("开窗看种水，落刀定生死 · 点石头选中，按 1/2/3 也可", 15, DIM)
+	var sub := _label("按 1 / 2 / 3 选料　·　免费开窗后再决定", 15, DIM)
 	sub.position = Vector2(34, 56)
 	add_child(sub)
 
@@ -494,11 +504,39 @@ func _build_ui() -> void:
 	_anchor(_cash_label, Control.PRESET_TOP_RIGHT, -320.0, 20.0, -34.0, 54.0)
 	add_child(_cash_label)
 
+	_target = _label("", 15, GOLD)
+	_target.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_anchor(_target, Control.PRESET_TOP_WIDE, 0, 21, 0, 48)
+	add_child(_target)
+	_progress = ProgressBar.new()
+	_progress.show_percentage = false
+	_progress.max_value = ROUNDS * STONES_PER_ROUND
+	_anchor(_progress, Control.PRESET_CENTER_TOP, -150, 58, 150, 65)
+	for part in ["background", "fill"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#25382f") if part == "background" else GOOD
+		style.set_corner_radius_all(4)
+		_progress.add_theme_stylebox_override(part, style)
+	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_progress)
+
+	for i in STONES_PER_ROUND:
+		var choice := _mk_button("")
+		choice.custom_minimum_size = Vector2(178, 36)
+		choice.add_theme_font_size_override("font_size", 15)
+		var x := (i - 1) * 194.0
+		_anchor(choice, Control.PRESET_CENTER_TOP, x - 89, 104, x + 89, 144)
+		choice.pressed.connect(_select.bind(i))
+		add_child(choice)
+		_choices.append(choice)
+
 	_build_card()
 	_build_log()
 	_build_actions()
 
-	_hint = _label("", 16, DIM)
+	_hint = _label("", 16, Color("#fff0ca"))
+	_hint.add_theme_color_override("font_outline_color", Color("#1b110b"))
+	_hint.add_theme_constant_override("outline_size", 5)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_anchor(_hint, Control.PRESET_BOTTOM_WIDE, 0.0, -122.0, 0.0, -96.0)
 	add_child(_hint)
@@ -518,7 +556,7 @@ func _build_ui() -> void:
 func _build_card() -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _panel_style(0.62))
-	_anchor(panel, Control.PRESET_TOP_LEFT, 26.0, 104.0, 330.0, 386.0)
+	_anchor(panel, Control.PRESET_TOP_LEFT, 26.0, 104.0, 266.0, 354.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
 	var margin := MarginContainer.new()
@@ -536,7 +574,7 @@ func _build_card() -> void:
 func _build_log() -> void:
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", _panel_style(0.55))
-	_anchor(panel, Control.PRESET_TOP_RIGHT, -330.0, 104.0, -26.0, 342.0)
+	_anchor(panel, Control.PRESET_TOP_RIGHT, -266.0, 104.0, -26.0, 324.0)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 	add_child(panel)
 	var margin := MarginContainer.new()
@@ -547,7 +585,7 @@ func _build_log() -> void:
 	panel.add_child(margin)
 	var vb := VBoxContainer.new()
 	margin.add_child(vb)
-	var cap := _label("账本", 14, DIM)
+	var cap := _label("交易账本", 17, GOLD)
 	vb.add_child(cap)
 	_log_label = RichTextLabel.new()
 	_log_label.bbcode_enabled = true
@@ -571,6 +609,7 @@ func _build_actions() -> void:
 
 	_btn_cut = _mk_button("切（一刀定生死）")
 	_btn_cut.pressed.connect(_on_cut)
+	_btn_cut.add_theme_stylebox_override("normal", _btn_style(Color("#15594b"), GOOD))
 	bar.add_child(_btn_cut)
 
 	_btn_sell = _mk_button("卖")
@@ -579,33 +618,49 @@ func _build_actions() -> void:
 
 
 func _refresh_ui() -> void:
-	_cash_label.text = "盈亏 %+d    已结 %d/%d" % [_cash, _settled_count(), ROUNDS * STONES_PER_ROUND]
+	_cash_label.text = "盈亏 %+d    已结 %d/%d" % [_cash, _settled_total, ROUNDS * STONES_PER_ROUND]
+	_progress.value = _settled_total
+	var goal := "已达一刀富"
+	if _cash < PROFIT_OK:
+		goal = "距小赚还差 %d" % (PROFIT_OK - _cash)
+	elif _cash < PROFIT_PERFECT:
+		goal = "距一刀富还差 %d" % (PROFIT_PERFECT - _cash)
+	_target.text = "第 %d / %d 轮　·　%s" % [_round, ROUNDS, goal]
+	for i in _choices.size():
+		var choice := _choices[i]
+		var stone: Dictionary = _stones[i]
+		choice.disabled = _busy or _phase != "pick" or stone.settled
+		var detail := "底价 %d" % int(stone.price)
+		if stone.settled:
+			detail = "%s %+d" % ["已售" if stone.action == "sell" else "已切", int(stone.settle_delta)]
+		elif stone.opened:
+			detail = str(JadeStone.look_of(stone.quality)["name"])
+		choice.text = "%02d　%s" % [i + 1, detail]
+		choice.add_theme_stylebox_override("normal", _btn_style(Color("#15594b") if i == _sel else Color("#101b1bea"), GOLD if i == _sel else Color("#83704f")))
+		if stone.settled:
+			choice.add_theme_color_override("font_disabled_color", GOOD if stone.settle_delta >= 0 else BAD)
 	_cash_label.add_theme_color_override("font_color", GOOD if _cash >= 0 else BAD)
 	_info_text()
 	var can_act := _phase == "pick" and not _busy and _sel >= 0
 	_btn_open.disabled = not can_act or (_sel >= 0 and bool(_stones[_sel]["opened"]))
 	_btn_cut.disabled = not can_act
 	_btn_sell.disabled = not can_act
+	_btn_open.text = "[O]  免费开窗"
+	_btn_sell.text = "[S]  转卖"
+	_btn_cut.text = "[K]  切开"
 	if _sel >= 0 and _sel < _stones.size():
 		var d: Dictionary = _stones[_sel]
-		_btn_open.text = "开窗（已开）" if bool(d["opened"]) else "开窗（免费）"
-		_btn_sell.text = "卖（%d）" % _sell_price(int(d["price"]))
-		_btn_cut.text = "切（一刀定生死）"
-	if _sel < 0:
+		_btn_open.text = "已开窗" if bool(d["opened"]) else "[O]  免费开窗"
+		_btn_sell.text = "[S]  转卖  +%d" % (_sell_price(int(d.price)) - int(d.price))
+	if _phase == "done":
+		_hint.text = ""
+	elif _sel < 0:
 		_hint.text = "点一块原石 · 先开窗，再决定卖还是切" if _phase == "pick" else ""
 	elif bool(_stones[_sel]["opened"]):
 		_hint.text = "窗口已开：看好就切，没底就卖"
 	else:
 		_hint.text = "皮壳只是参考 · 开窗才见真章"
 	_log_label.text = "\n".join(PackedStringArray(_log.slice(maxi(_log.size() - 8, 0))))
-
-
-func _settled_count() -> int:
-	var n := 0
-	for s in _stones:
-		if bool(s["settled"]):
-			n += 1
-	return n
 
 
 func _sell_price(p: int) -> int:
@@ -617,16 +672,16 @@ func _info_text() -> void:
 		_card_body.remove_child(c)
 		c.queue_free()
 	if _sel < 0:
-		_card_body.add_child(_label("未选原石\n\n点桌上任意一块石头\n看皮壳、开窗、再落刀", 15, DIM))
+		_card_body.add_child(_label("选料指南\n\n开窗　免费查看种水\n转卖　赚取约 12%% 差价\n切开　按实际价值结算\n\n盈利 %d / %d 解锁两档奖励" % [PROFIT_OK, PROFIT_PERFECT], 15, DIM))
 		return
 	var d: Dictionary = _stones[_sel]
 	_card_body.add_child(_label("石头 %d ｜ 第 %d 轮" % [_sel + 1, _round], 13, DIM))
 	_card_body.add_child(_label("场口：%s" % str(d["pit"]), 17, GOLD))
 	var skin := _label("皮壳：%s" % str(d["skin"]), 14, Color(0.82, 0.78, 0.68))
 	skin.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	skin.custom_minimum_size = Vector2(270, 0)
+	skin.custom_minimum_size = Vector2(200, 0)
 	_card_body.add_child(skin)
-	_card_body.add_child(_label("售价：%d" % int(d["price"]), 17, GOLD))
+	_card_body.add_child(_label("底价：%d" % int(d["price"]), 17, GOLD))
 	if bool(d["opened"]):
 		var lk := JadeStone.look_of(str(d["quality"]))
 		var col := GOOD if int(d["value"]) >= int(d["price"]) else BAD
@@ -641,7 +696,7 @@ func _info_text() -> void:
 			comment = "成色不错，可以赌一刀"
 		var c2 := _label(comment, 13, DIM)
 		c2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		c2.custom_minimum_size = Vector2(270, 0)
+		c2.custom_minimum_size = Vector2(200, 0)
 		_card_body.add_child(c2)
 	else:
 		_card_body.add_child(_label("开窗：未开", 16, Color(0.62, 0.60, 0.55)))
@@ -671,7 +726,7 @@ func _anchor(n: Control, preset: int, l: float, t: float, r: float, b: float) ->
 
 func _panel_style(alpha: float) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
-	s.bg_color = Color(0.035, 0.03, 0.026, alpha)
+	s.bg_color = Color(0.025, 0.085, 0.078, maxf(0.84, alpha))
 	s.border_color = Color(0.75, 0.62, 0.40, 0.35)
 	s.set_border_width_all(1)
 	s.set_corner_radius_all(8)
@@ -764,7 +819,7 @@ func _show_big_card(title: String, sub: String, body: String, color: Color) -> v
 	_overlay.add_child(scrim)
 	_overlay.move_child(scrim, 0)
 	_hint.text = ""
-	for b in [_btn_open, _btn_cut, _btn_sell]:
+	for b in _choices + [_btn_open, _btn_cut, _btn_sell]:
 		b.visible = false
 	_overlay_box.add_child(_spacer(150))
 	var t := _label(title, 54, color)

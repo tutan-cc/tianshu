@@ -13,7 +13,7 @@ var _cam_x := 0.0
 var _cam_y := 0.50
 var _cam_z := 1.14
 var _zoom_z := 1.14
-var _focus_x := 0.0
+var _focus_tween: Tween
 var _mouse := Vector2.ZERO
 var _shake := 0.0
 var _saw: Node3D
@@ -40,7 +40,7 @@ func _process(delta: float) -> void:
 	var vp := get_viewport().get_visible_rect().size
 	var m := Vector2(0.5, 0.5)
 	if vp.x > 1.0 and vp.y > 1.0:
-		m = _mouse / vp
+		m = (_mouse / vp).clamp(Vector2.ZERO, Vector2.ONE)
 	var px := (m.x - 0.5) * 0.045
 	var py := (m.y - 0.5) * -0.03
 	camera.position = Vector3(_cam_x + px, _cam_y + py, _cam_z)
@@ -374,13 +374,15 @@ func _soft_dot() -> Texture2D:
 
 # ── 相机 ──────────────────────────────────────────────────
 func focus(x: float, zoom_in: bool) -> void:
-	_focus_x = x
-	var tw := create_tween()
+	if _focus_tween != null and _focus_tween.is_valid():
+		_focus_tween.kill()
+	_focus_tween = create_tween()
+	var tw := _focus_tween
 	tw.set_parallel(true)
 	tw.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 	tw.tween_property(_rig, "position:x", x, 0.5)
 	tw.tween_property(camera, "fov", 33.0 if zoom_in else 40.0, 0.5)
-	_zoom_z = 0.92 if zoom_in else 1.14
+	_zoom_z = 1.02 if zoom_in else 1.14
 
 
 func reset_focus() -> void:

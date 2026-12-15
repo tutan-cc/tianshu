@@ -210,7 +210,7 @@ func _build() -> void:
 	_used_mesh = mesh
 	_tex_prefix = "beryl"
 	if model_path != "":
-		_tex_prefix = model_path.get_file().get_basename().replace("_stone", "")
+		_tex_prefix = model_path.get_file().get_basename()
 	_aabb = mesh.get_aabb()
 	_center = _aabb.get_center()
 	_size = _aabb.size
@@ -722,8 +722,8 @@ func finish_settled() -> void:
 
 func _make_ring() -> MeshInstance3D:
 	var t := TorusMesh.new()
-	t.inner_radius = maxf(_size.x, _size.z) * 0.46
-	t.outer_radius = maxf(_size.x, _size.z) * 0.50
+	t.inner_radius = maxf(_size.x, _size.z) * _fit * 0.60
+	t.outer_radius = maxf(_size.x, _size.z) * _fit * 0.63
 	t.rings = 40
 	t.ring_segments = 6
 	var m := StandardMaterial3D.new()
