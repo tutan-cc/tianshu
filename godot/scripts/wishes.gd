@@ -7,14 +7,13 @@ const NavBar := preload("res://scripts/nav_bar.gd")
 const DATA_PATH := "res://data/wishes.json"
 const ROMANCE_PATH := "res://data/romance.json"
 
-const C_BG := Color(0.043, 0.047, 0.055)
-const C_PANEL := Color(0.075, 0.082, 0.098)
-const C_BORDER := Color(0.165, 0.185, 0.215)
+const C_PANEL := Color("#0d1d2af5")
+const C_BORDER := Color("#375063")
 const C_TEXT := Color(0.91, 0.93, 0.95)
-const C_MUTED := Color(0.53, 0.57, 0.62)
-const C_DIM := Color(0.35, 0.38, 0.42)
+const C_MUTED := Color("#b5c8d5")
+const C_DIM := Color("#91aaba")
 const C_GOLD := Color(0.85, 0.72, 0.42)
-const C_BAR := Color(0.55, 0.70, 0.62)
+const C_BAR := Color("#e1be8a")
 const C_DONE := Color(0.62, 0.80, 0.62)
 
 const CARD_W := 260.0
@@ -234,16 +233,7 @@ func _fmt(v: float) -> String:
 # ---------------------------------------------------------------- 底图与标题
 
 func _build_base() -> void:
-	var bg := ColorRect.new()
-	bg.color = C_BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
-
-	var glow := GlowBackdrop.new()
-	glow.set_anchors_preset(Control.PRESET_FULL_RECT)
-	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(glow)
+	add_child(preload("res://scripts/panel_sky.gd").new(Color("#e1be8a")))
 
 	var nav := NavBar.new()
 	nav.current = "心愿"
@@ -384,7 +374,7 @@ func _mk_card(id: String, w: Dictionary, pos: Vector2) -> void:
 	frame.size = Vector2(CARD_W, CARD_H)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = C_PANEL
+	sb.bg_color = C_PANEL.lerp(Color(c, 1.0), 0.09)
 	sb.set_corner_radius_all(8)
 	sb.set_border_width_all(1)
 	sb.border_color = C_GOLD.darkened(0.25) if done else C_BORDER
@@ -399,28 +389,29 @@ func _mk_card(id: String, w: Dictionary, pos: Vector2) -> void:
 	strip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(strip)
 
-	_mk_label(frame, _cat_name(cat), Vector2(16, 12), Vector2(80, 14), 9, c)
+	_mk_label(frame, _cat_name(cat), Vector2(16, 12), Vector2(80, 16), 12, c)
 	var status := "已达成" if done else "进行中"
-	_mk_label(frame, status, Vector2(CARD_W - 76, 12), Vector2(64, 14), 9,
+	_mk_label(frame, status, Vector2(CARD_W - 76, 12), Vector2(64, 16), 11,
 		C_DONE if done else C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 
-	var title := _mk_label(frame, str(w.get("n", "")), Vector2(16, 32), Vector2(CARD_W - 32, 40), 16,
+	var title := _mk_label(frame, str(w.get("n", "")), Vector2(16, 30), Vector2(CARD_W - 32, 40), 18,
 		C_TEXT if not done else C_GOLD)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	title.clip_text = true
 
-	var desc := _mk_label(frame, str(w.get("desc", "")), Vector2(16, 74), Vector2(CARD_W - 32, 34), 10,
+	var desc := _mk_label(frame, str(w.get("desc", "")), Vector2(16, 66), Vector2(CARD_W - 32, 43), 12,
 		C_MUTED)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	desc.add_theme_constant_override("line_spacing", 0)
 	desc.clip_text = true
 
-	_mk_bar(frame, Vector2(16, 114), Vector2(CARD_W - 32, 7), p, C_GOLD if done else C_BAR)
+	_mk_bar(frame, Vector2(16, 114), Vector2(CARD_W - 32, 7), p, C_GOLD if done else c)
 
 	var m: Dictionary = w.get("metric", {})
 	var unit := str(w.get("unit", ""))
 	var cur := minf(_metric_value(m), float(m.get("target", 1)))
 	var nums := "%s / %s%s" % [_fmt(cur), _fmt(float(m.get("target", 1))), unit]
-	_mk_label(frame, nums, Vector2(16, 124), Vector2(CARD_W - 96, 16), 10, C_DIM)
+	_mk_label(frame, nums, Vector2(16, 124), Vector2(CARD_W - 96, 16), 12, C_DIM)
 	_mk_label(frame, "%d%%" % int(round(p * 100.0)), Vector2(CARD_W - 76, 122), Vector2(60, 18), 12,
 		C_GOLD if done else C_TEXT, HORIZONTAL_ALIGNMENT_RIGHT)
 
@@ -531,7 +522,7 @@ func _fill_detail(id: String) -> void:
 
 	_mk_label(panel, "进度", Vector2(24, 186), Vector2(60, 16), 11, C_DIM)
 	_mk_label(panel, str(w.get("hint", "")), Vector2(24 + 40, 186), Vector2(PANEL_W - 200, 16), 11, C_DIM)
-	_mk_bar(panel, Vector2(24, 208), Vector2(PANEL_W - 60, 8), p, C_GOLD if done else C_BAR)
+	_mk_bar(panel, Vector2(24, 208), Vector2(PANEL_W - 60, 8), p, C_GOLD if done else c)
 
 	var unit := str(w.get("unit", ""))
 	var cur_d := minf(_metric_value(m), float(m.get("target", 1)))
@@ -622,6 +613,7 @@ func _mk_bar(parent: Control, pos: Vector2, sz: Vector2, ratio: float, color: Co
 func _mk_label(parent: Control, text: String, pos: Vector2, sz: Vector2, fs: int = 14,
 		color: Color = C_TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
+	l.clip_text = true
 	l.text = text
 	l.position = pos
 	l.size = sz
@@ -847,17 +839,3 @@ func _shot_and_quit() -> void:
 	var err := img.save_png(path)
 	print("[shot] ", path, " err=", err, " ", img.get_width(), "x", img.get_height())
 	get_tree().quit()
-
-
-## 底图：几束很淡的暖光，像台灯照在旧本子上
-class GlowBackdrop:
-	extends Control
-
-	func _draw() -> void:
-		for i in 3:
-			var c := Vector2(size.x * 0.22 + float(i) * size.x * 0.28, size.y * 0.30 + float(i) * 90.0)
-			var r := 260.0 + float(i) * 70.0
-			for k in 5:
-				var rr := r * (1.0 - float(k) * 0.18)
-				var a := 0.006 + float(k) * 0.004
-				draw_circle(c, rr, Color(0.95, 0.82, 0.60, a))

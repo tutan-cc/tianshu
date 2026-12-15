@@ -4,17 +4,16 @@ extends Control
 ## 点/悬停道具 → 贴着格子弹出「道具卡」，装备 / 卸下 / 使用 / 关闭都在卡里（不再有底部详情条）
 ## 逻辑全在 RPG（状态）与 RPGData（数据）里，这里只负责画和转发操作。
 
-const C_BG := Color(0.043, 0.047, 0.055)
-const C_PANEL := Color(0.075, 0.082, 0.098)
+const C_PANEL := Color("#0d1d2af5")
 const C_PANEL_HI := Color(0.105, 0.115, 0.135)
-const C_BORDER := Color(0.165, 0.185, 0.215)
+const C_BORDER := Color("#375063")
 const C_TEXT := Color(0.91, 0.93, 0.95)
-const C_MUTED := Color(0.53, 0.57, 0.62)
-const C_DIM := Color(0.35, 0.38, 0.42)
+const C_MUTED := Color("#b5c8d5")
+const C_DIM := Color("#91aaba")
 ## 格子底色贴近生成图标的背景色，让图标方块和格子融在一起
-const C_TILE := Color(0.145, 0.155, 0.175)
+const C_TILE := Color("#1b3140")
 ## 属性长条统一用这一支柔和的灰绿（不按属性分色）
-const C_BAR := Color(0.549, 0.655, 0.616)
+const C_BAR := Color("#59dece")
 
 const NavBar := preload("res://scripts/nav_bar.gd")
 
@@ -93,22 +92,7 @@ func _ready() -> void:
 
 
 func _build_base() -> void:
-	var bg := ColorRect.new()
-	bg.color = C_BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
-
-	var bg_path := "res://art/rpg/bg_equip.png"
-	if ResourceLoader.exists(bg_path):
-		var tex := TextureRect.new()
-		tex.texture = load(bg_path) as Texture2D
-		tex.set_anchors_preset(Control.PRESET_FULL_RECT)
-		tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		tex.stretch_mode = TextureRect.STRETCH_SCALE
-		tex.modulate = Color(1, 1, 1, 0.20)
-		tex.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		add_child(tex)
+	add_child(preload("res://scripts/panel_sky.gd").new(Color("#59dece"), true))
 
 	var nav := NavBar.new()
 	nav.current = "装备"
@@ -135,7 +119,7 @@ func _build_attrs() -> void:
 	var panel := _mk_panel(self, Vector2(40, 96), Vector2(368, 540), C_PANEL, 4, C_BORDER)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	_mk_label(panel, "角色属性", Vector2(22, 18), Vector2(200, 26), 18, C_TEXT)
+	_mk_label(panel, "角色属性", Vector2(22, 18), Vector2(200, 26), 19, C_BAR)
 	_mk_label(panel, "C H A R A C T E R   S T A T U S", Vector2(22, 46), Vector2(260, 14), 9, C_DIM)
 
 	var rule := ColorRect.new()
@@ -263,7 +247,7 @@ func _build_doll() -> void:
 		tr.texture = load(DOLL_PNG) as Texture2D
 		tr.position = pos
 		tr.size = _doll_rect.size
-		tr.modulate = Color(0.55, 0.58, 0.63, 0.92)
+		tr.modulate = Color(0.75, 0.94, 1.0, 1.0)
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		area.add_child(tr)
 	else:
@@ -333,7 +317,7 @@ func _build_items() -> void:
 	var panel := _mk_panel(self, Vector2(716, 96), Vector2(524, 540), C_PANEL, 4, C_BORDER)
 	panel.mouse_filter = Control.MOUSE_FILTER_STOP
 
-	_mk_label(panel, "道具", Vector2(22, 16), Vector2(120, 26), 18, C_TEXT)
+	_mk_label(panel, "道具", Vector2(22, 16), Vector2(120, 26), 19, C_BAR)
 
 	_inventory_summary = _mk_label(panel, "", Vector2(106, 16), Vector2(394, 26),
 		12, C_MUTED, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -375,7 +359,7 @@ func _render_tabs() -> void:
 		_tabs.add_child(b)
 		if active:
 			var under := ColorRect.new()
-			under.color = Color(0.95, 0.96, 0.98, 0.8)
+			under.color = Color(0.35, 0.88, 0.78, 1.0)
 			under.position = Vector2(6, 21)
 			under.size = Vector2(34, 2)
 			under.mouse_filter = Control.MOUSE_FILTER_IGNORE

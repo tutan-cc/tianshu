@@ -6,12 +6,11 @@ extends Control
 const NavBar := preload("res://scripts/nav_bar.gd")
 const WISHES_PATH := "res://data/wishes.json"
 
-const C_BG := Color(0.043, 0.047, 0.055)
-const C_PANEL := Color(0.075, 0.082, 0.098)
-const C_BORDER := Color(0.165, 0.185, 0.215)
+const C_PANEL := Color("#0d1d2af5")
+const C_BORDER := Color("#375063")
 const C_TEXT := Color(0.91, 0.93, 0.95)
-const C_MUTED := Color(0.53, 0.57, 0.62)
-const C_DIM := Color(0.35, 0.38, 0.42)
+const C_MUTED := Color("#b5c8d5")
+const C_DIM := Color("#91aaba")
 const C_GOLD := Color(0.85, 0.72, 0.42)
 const C_OK := Color(0.62, 0.80, 0.62)
 const C_WARN := Color(0.90, 0.55, 0.45)
@@ -19,7 +18,7 @@ const C_WARN := Color(0.90, 0.55, 0.45)
 const CARD_W := 500.0
 const CARD_H := 322.0
 const CARD_GAP := 24.0
-const GRID_X := 70.0
+const GRID_X := 128.0
 const GRID_Y := 196.0
 const LINE_Y := 58.0
 const LINE_H := 27.0
@@ -67,11 +66,7 @@ func _ready() -> void:
 
 
 func _build_base() -> void:
-	var bg := ColorRect.new()
-	bg.color = C_BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
+	add_child(preload("res://scripts/panel_sky.gd").new(Color("#7eade3")))
 
 	var nav := NavBar.new()
 	nav.current = "存档"
@@ -116,8 +111,8 @@ func _mk_card(index: int) -> Dictionary:
 	panel.add_theme_stylebox_override("panel", sb)
 	add_child(panel)
 
-	_mk_label(panel, _slot_name(index), Vector2(18, 13), Vector2(150, 24), 17, C_TEXT)
-	var status := _mk_label(panel, "", Vector2(CARD_W - 110, 17), Vector2(92, 16), 10, C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
+	_mk_label(panel, _slot_name(index), Vector2(18, 13), Vector2(180, 24), 19, C_GOLD if index == 0 else Color("#83dcca"))
+	var status := _mk_label(panel, "", Vector2(CARD_W - 110, 17), Vector2(92, 16), 13, C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 
 	var rule := ColorRect.new()
 	rule.color = Color(0.20, 0.215, 0.24)
@@ -126,9 +121,12 @@ func _mk_card(index: int) -> Dictionary:
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	panel.add_child(rule)
 
+	var emblem := _mk_label(panel, "A" if index == 0 else "%02d" % index,
+		Vector2(CARD_W - 210, 54), Vector2(180, 173), 114, Color(0.47, 0.77, 0.92, 0.10), HORIZONTAL_ALIGNMENT_RIGHT)
+	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var lines: Array = []
 	for i in LINE_N:
-		var l := _mk_label(panel, "", Vector2(18, LINE_Y + float(i) * LINE_H), Vector2(CARD_W - 36, 22), 12, C_MUTED)
+		var l := _mk_label(panel, "", Vector2(18, LINE_Y + float(i) * LINE_H), Vector2(CARD_W - 36, 22), 14, C_MUTED)
 		l.clip_text = true
 		l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		lines.append(l)
@@ -141,10 +139,12 @@ func _mk_card(index: int) -> Dictionary:
 	var save := _mk_button(panel, "立即保存" if index == 0 else "保存", Vector2(18, BTN_Y), Vector2(bw, 30))
 	var load := _mk_button(panel, "读取", Vector2(18 + bw + 8, BTN_Y), Vector2(bw, 30))
 	var del := _mk_button(panel, "删除", Vector2(18 + (bw + 8) * 2, BTN_Y), Vector2(bw, 30))
+	save.add_theme_color_override("font_color", Color("#8ce5c6"))
+	del.add_theme_color_override("font_color", C_WARN)
 	save.pressed.connect(_on_save.bind(index))
 	load.pressed.connect(_on_load.bind(index))
 	del.pressed.connect(_on_delete.bind(index))
-	return { "index": index, "status": status, "lines": lines, "meta": meta, "save": save, "load": load, "del": del }
+	return { "emblem": emblem, "index": index, "status": status, "lines": lines, "meta": meta, "save": save, "load": load, "del": del }
 
 
 func _build_path() -> void:
@@ -164,6 +164,7 @@ func _refresh() -> void:
 		var index: int = c["index"]
 		var info := _info_for(index)
 		var has := not info.is_empty()
+		(c["emblem"] as Label).visible = not has
 		var usable := has and str(info.get("error", "")) == ""
 		var status: Label = c["status"]
 		status.text = "空" if not has else ("有存档" if usable else "读不了")
@@ -313,6 +314,7 @@ func _leave_after_load() -> void:
 func _mk_label(parent: Control, text: String, pos: Vector2, sz: Vector2, fs: int = 14,
 		color: Color = C_TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
+	l.clip_text = true
 	l.text = text
 	l.position = pos
 	l.size = sz

@@ -4,15 +4,14 @@ extends Control
 
 const NavBar := preload("res://scripts/nav_bar.gd")
 
-const C_BG := Color(0.043, 0.047, 0.055)
-const C_PANEL := Color(0.075, 0.082, 0.098)
-const C_BORDER := Color(0.165, 0.185, 0.215)
+const C_PANEL := Color("#0d1d2af5")
+const C_BORDER := Color("#375063")
 const C_TEXT := Color(0.91, 0.93, 0.95)
-const C_MUTED := Color(0.53, 0.57, 0.62)
-const C_DIM := Color(0.35, 0.38, 0.42)
-const C_ROW_HOVER := Color(0.105, 0.115, 0.135)
+const C_MUTED := Color("#b5c8d5")
+const C_DIM := Color("#91aaba")
+const C_ROW_HOVER := Color("#1a394c")
 const C_BUBBLE_THEM := Color(0.135, 0.150, 0.175)
-const C_BUBBLE_ME := Color(0.270, 0.325, 0.310)
+const C_BUBBLE_ME := Color("#17534f")
 const C_BADGE := Color(0.93, 0.33, 0.30)
 ## 头像缺失时的底色，按联系人顺序轮换
 const C_FALLBACK := [Color(0.45, 0.52, 0.62), Color(0.56, 0.47, 0.42), Color(0.42, 0.53, 0.47), Color(0.55, 0.44, 0.55)]
@@ -79,11 +78,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _build_base() -> void:
-	var bg := ColorRect.new()
-	bg.color = C_BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
+	add_child(preload("res://scripts/panel_sky.gd").new(Color("#7dcbe9")))
 
 	var nav := NavBar.new()
 	nav.current = "联系人"
@@ -110,7 +105,9 @@ func _build_panel() -> void:
 	panel.size = PANEL_SIZE
 	var sb := StyleBoxFlat.new()
 	sb.bg_color = C_PANEL
-	sb.set_corner_radius_all(5)
+	sb.set_corner_radius_all(12)
+	sb.shadow_size = 14
+	sb.shadow_color = Color("#00000055")
 	sb.set_border_width_all(1)
 	sb.border_color = C_BORDER
 	panel.add_theme_stylebox_override("panel", sb)
@@ -139,6 +136,7 @@ func _build_list() -> void:
 	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_unread_button = Button.new()
 	_unread_button.flat = true
+	_unread_button.add_theme_color_override("font_color", Color("#81dece"))
 	_unread_button.position = Vector2(PANEL_SIZE.x - 126, 10)
 	_unread_button.size = Vector2(116, 34)
 	_unread_button.add_theme_font_size_override("font_size", 13)
@@ -213,6 +211,12 @@ func _make_row(id: String) -> Button:
 	preview.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_mk_label(btn, str(last.get("time", "")), Vector2(376, 15), Vector2(88, 16), 10, C_DIM, HORIZONTAL_ALIGNMENT_RIGHT)
 	if count > 0:
+		var stripe := ColorRect.new()
+		stripe.position = Vector2(1, 16)
+		stripe.size = Vector2(3, ROW_H - 32)
+		stripe.color = Color("#68d6c1")
+		stripe.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		btn.add_child(stripe)
 		_badge(btn, Vector2(440, 42), count)
 
 	var sep := ColorRect.new()
@@ -722,6 +726,7 @@ func _on_contacts_changed() -> void:
 func _mk_label(parent: Control, text: String, pos: Vector2, sz: Vector2, fs: int = 14,
 		color: Color = C_TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
+	l.clip_text = true
 	l.text = text
 	l.position = pos
 	l.size = sz

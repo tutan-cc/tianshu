@@ -7,21 +7,20 @@ extends Control
 const NavBar := preload("res://scripts/nav_bar.gd")
 const DATA_PATH := "res://data/romance.json"
 
-const C_BG := Color(0.043, 0.047, 0.055)
-const C_PANEL := Color(0.075, 0.082, 0.098)
-const C_BORDER := Color(0.165, 0.185, 0.215)
+const C_PANEL := Color("#0d1d2af5")
+const C_BORDER := Color("#375063")
 const C_TEXT := Color(0.91, 0.93, 0.95)
-const C_MUTED := Color(0.53, 0.57, 0.62)
-const C_DIM := Color(0.35, 0.38, 0.42)
+const C_MUTED := Color("#b5c8d5")
+const C_DIM := Color("#91aaba")
 const C_HEART := Color(0.93, 0.33, 0.30)
-const C_BAR := Color(0.72, 0.40, 0.46)
+const C_BAR := Color("#e890ae")
 const C_LOCK_BG := Color(0.055, 0.060, 0.070)
-const C_LOCK_LINE := Color(0.120, 0.130, 0.150)
+const C_LOCK_LINE := Color("#77566d")
 
-const CARD_W := 196.0
+const CARD_W := 224.0
 const CARD_H := 252.0
 const CARD_GAP := 22.0
-const GRID_X := 70.0
+const GRID_X := 94.0
 const GRID_Y := 158.0
 const PER_ROW := 4
 
@@ -141,16 +140,7 @@ func _role_of(id: String) -> String:
 # ---------------------------------------------------------------- 底图与顶栏
 
 func _build_base() -> void:
-	var bg := ColorRect.new()
-	bg.color = C_BG
-	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bg)
-
-	var map_bg := MapBackdrop.new()
-	map_bg.set_anchors_preset(Control.PRESET_FULL_RECT)
-	map_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(map_bg)
+	add_child(preload("res://scripts/panel_sky.gd").new(Color("#e890ae")))
 
 	var nav := NavBar.new()
 	nav.current = "恋爱"
@@ -173,7 +163,7 @@ func _on_nav(tab: String, scene: String) -> void:
 
 func _build_header() -> void:
 	_mk_label(self, "恋爱", Vector2(GRID_X, 78), Vector2(220, 46), 34, C_TEXT)
-	_mk_label(self, "L O V E   L I N E S", Vector2(GRID_X + 2, 122), Vector2(320, 14), 9, C_DIM)
+	_mk_label(self, "L O V E   L I N E S", Vector2(GRID_X + 2, 122), Vector2(320, 14), 11, C_BAR)
 
 
 # ---------------------------------------------------------------- 卡片墙
@@ -264,18 +254,20 @@ func _mk_card(id: String, pos: Vector2) -> void:
 		tr.size = Vector2(CARD_W, portrait_h)
 		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-		tr.modulate = Color(1, 1, 1, 1) if unlocked else Color(0.03, 0.03, 0.04, 1)
+		tr.modulate = Color(1, 1, 1, 1) if unlocked else Color(0.49, 0.40, 0.51, 1)
 		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		frame.add_child(tr)
 
-	# 未解锁：盖一层近全黑的蒙版，压成干净的剪影（只靠 modulate 会偏亮）
+	# 未解锁：保留暗色人像轮廓和相遇线索
 	if not unlocked:
 		var mask := ColorRect.new()
-		mask.color = Color(0, 0, 0, 0.968)
+		mask.color = Color(0.075, 0.06, 0.15, 0.43)
 		mask.position = Vector2.ZERO
 		mask.size = Vector2(CARD_W, CARD_H)
 		mask.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		frame.add_child(mask)
+		_mk_label(frame, "NO. %02d" % (_order.find(id) + 1), Vector2(13, 10),
+			Vector2(90, 18), 12, Color("#ffcfba"))
 
 	# 底部压暗，保证名字和百分比读得清
 	var fade := TextureRect.new()
@@ -287,10 +279,10 @@ func _mk_card(id: String, pos: Vector2) -> void:
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	frame.add_child(fade)
 
-	var name_text := _display_name(id) if unlocked else "？？？"
+	var name_text := _display_name(id) if unlocked else "尚未相遇"
 	_mk_label(frame, name_text, Vector2(12, CARD_H - 52), Vector2(CARD_W - 70, 22), 16,
-		C_TEXT if unlocked else C_DIM)
-	var sub_text := _role_of(id) if unlocked else "未解锁"
+		C_TEXT if unlocked else Color("#f4e4ea"))
+	var sub_text := _role_of(id) if unlocked else ""
 	if unlocked:
 		var tag := str(def.get("tag", ""))
 		var role := _role_of(id)
@@ -316,8 +308,8 @@ func _mk_card(id: String, pos: Vector2) -> void:
 		_mk_label(frame, str(stage.get("n", "")), Vector2(CARD_W - 84, CARD_H - 22),
 			Vector2(74, 14), 10, Color.html(str(stage.get("c", "#8a9199"))), HORIZONTAL_ALIGNMENT_RIGHT)
 	else:
-		var hint := _mk_label(frame, str(def.get("hint", "")), Vector2(12, CARD_H - 16),
-			Vector2(CARD_W - 24, 12), 9, C_DIM)
+		var hint := _mk_label(frame, str(def.get("hint", "")), Vector2(12, CARD_H - 28),
+			Vector2(CARD_W - 24, 20), 12, Color("#ffc8bb"))
 		hint.clip_text = true
 
 	# 悬停时边框亮一点
@@ -528,6 +520,7 @@ func _on_action(id: String, act: Dictionary) -> void:
 func _mk_label(parent: Control, text: String, pos: Vector2, sz: Vector2, fs: int = 14,
 		color: Color = C_TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT) -> Label:
 	var l := Label.new()
+	l.clip_text = true
 	l.text = text
 	l.position = pos
 	l.size = sz
@@ -640,33 +633,6 @@ func _shot_and_quit() -> void:
 
 
 # ---------------------------------------------------------------- 画出来的底图 / 心形
-
-## 很淡的城市路网：只做氛围，不抢卡片
-class MapBackdrop:
-	extends Control
-
-	func _draw() -> void:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = 20260809
-		var w := size.x
-		var h := size.y
-		for i in 14:
-			var y := rng.randf_range(60.0, h - 40.0)
-			var x0 := rng.randf_range(-80.0, w * 0.55)
-			var x1 := x0 + rng.randf_range(140.0, 460.0)
-			draw_line(Vector2(x0, y), Vector2(x1, y + rng.randf_range(-14.0, 14.0)),
-				Color(1, 1, 1, 0.022), 1.0)
-		for i in 10:
-			var x := rng.randf_range(40.0, w - 40.0)
-			var y0 := rng.randf_range(-60.0, h * 0.5)
-			var y1 := y0 + rng.randf_range(120.0, 380.0)
-			draw_line(Vector2(x, y0), Vector2(x + rng.randf_range(-10.0, 10.0), y1),
-				Color(1, 1, 1, 0.018), 1.0)
-		for i in 7:
-			var p := Vector2(rng.randf_range(20.0, w - 140.0), rng.randf_range(30.0, h - 120.0))
-			var s := Vector2(rng.randf_range(60.0, 150.0), rng.randf_range(40.0, 110.0))
-			draw_rect(Rect2(p, s), Color(1, 1, 1, 0.012), false, 1.0)
-
 
 ## 心形（用参数方程画多边形，不依赖字体里有没有 ♥）
 class HeartIcon:
