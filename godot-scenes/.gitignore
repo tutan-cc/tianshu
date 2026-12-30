@@ -1,0 +1,13 @@
+.godot/
+.import/
+build/
+screenshots/
+export_credentials.cfg
+*.exe
+*.pck
+*.tmp
+*.log
+team.json
+__pycache__/
+*.pyc
+*.blend1
