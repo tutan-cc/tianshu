@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="Atelier | Bespoke  /  Studio Plus"
+config/name="Atelier | Bespoke  /  Studio Plus · 小夜曲"
 run/main_scene="res://Main.tscn"
 
 [display]
@@ -15,3 +15,6 @@ renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 anti_aliasing/quality/msaa_3d=2
 environment/defaults/default_clear_color=Color(0.18,0.19,0.2,1)
+
+[autoload]
+Serenade="*res://Serenade.gd"
