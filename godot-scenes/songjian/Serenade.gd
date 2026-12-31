@@ -43,7 +43,9 @@ func _ready():
  hud.add_theme_stylebox_override("normal",style)
  hud.add_theme_font_size_override("font_size",16)
  hud.modulate.a=0.
- player.play(START)
+ # Screenshot tests run separately from the full audio loop test.
+ if probe or not ("--test" in OS.get_cmdline_user_args() or "--check" in OS.get_cmdline_user_args()):
+  player.play(START)
  if probe:verify.call_deferred()
 func _notification(n):
  if probe:return
@@ -118,4 +120,12 @@ func verify():
  print("LOOP ",pos," duck_db=",dip_test," gain=",player.volume_db)
  ok=ok and not quiet and player.playing and pos<3.5 and pos>.05
  print("MUSIC PASS" if ok else "MUSIC FAIL")
+ await retire_audio()
  get_tree().quit(0 if ok else 1)
+
+func retire_audio():
+ # Let the audio driver release the last Vorbis buffers before a scripted quit.
+ set_process(false)
+ player.stop()
+ player.stream=null
+ await get_tree().create_timer(.65).timeout
