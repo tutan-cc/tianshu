@@ -57,6 +57,11 @@ func world(p,j):
  return p
 func spot(key:String,p:Vector3,r:float,desc:String,j=-1):
  spots.append({"key":key,"p":world(p,j),"r":r,"desc":desc,"j":j})
+var surfaces=preload("res://pbr/Materials.gd").new()
+var reflections=preload("res://pbr/Mirror.gd").new()
+func sync_reflections(_dt):
+ reflections.update(self)
+
 func paint(obj:MeshInstance3D,j:int,cache:Dictionary):
  obj.lod_bias=1.6 if obj.name=="Furnishings" else 100.
  for i in obj.mesh.get_surface_count():
@@ -64,7 +69,9 @@ func paint(obj:MeshInstance3D,j:int,cache:Dictionary):
   if not spec.materials.has(name0):
    push_error("Unknown material "+name0)
    continue
-  if not cache.has(name0):
+  var region=surfaces.zone(str(obj.name),j)
+  var slot=name0 if j>=0 else region+"_"+name0
+  if not cache.has(slot):
    var mat=ShaderMaterial.new()
    var kind=spec.materials[name0]
    if kind=="glass":
@@ -73,22 +80,15 @@ func paint(obj:MeshInstance3D,j:int,cache:Dictionary):
     mat.set_shader_parameter("rib",name0=="reed")
    else:
     mat.shader=SURFACE
-    mat.set_shader_parameter("timber_orm",preload("res://StudioWood.png"))
-    mat.set_shader_parameter("tile_orm",preload("res://StudioTile.png"))
-    mat.set_shader_parameter("stone_orm",preload("res://StudioStone.png"))
-    mat.set_shader_parameter("brushed",preload("res://metal.png"))
-    mat.set_shader_parameter("grain",TEX)
-    var mode=MODES.find(kind)
     if kind=="image":
      mat.set_shader_parameter("ink",load("res://"+name0+".png"))
-     if name0=="Digits":mode=11
      if name0=="LiRiver":
-      mode=13
       mat.set_shader_parameter("channel2",WORLD)
-    mat.set_shader_parameter("mode",mode)
    if name0=="Digits" and j>=0:mat.set_shader_parameter("room_code",j)
-   cache[name0]=mat
-  obj.set_surface_override_material(i,cache[name0])
+   surfaces.emit_surface(mat,region,j,name0,kind)
+   if kind!="glass":mat.set_shader_parameter("mode",13 if name0=="LiRiver" else (11 if name0=="Digits" else MODES.find(kind)))
+   cache[slot]=mat
+  obj.set_surface_override_material(i,cache[slot])
 func setup():
  spec=JSON.parse_string(FileAccess.get_file_as_string("res://Design.json"))
  walls=spec.collisions
@@ -204,7 +204,8 @@ func update_objects(dt):
     previous_angle[j]=next
   var show_now=visible_through_door(j,v,planes)
   retain[j]=.14 if show_now else maxf(0.,retain[j]-dt)
-  var needed=show_now or retain[j]>0.
+  # Never cull the player's own seat, even on a camera jump during the input frame.
+  var needed=(seated and j==seatroom) or show_now or retain[j]>0.
   if fittings[j].visible!=needed:fittings[j].visible=needed
   if needed:
    var portal=Vector3(1.05,1.19,-4.925).distance_to(v)
@@ -251,6 +252,9 @@ func _ready():
  studio.start(self,3)
  testing="--check" in OS.get_cmdline_user_args()
  setup()
+ reflections.start(self,surfaces.floor_material)
+ if "--eco" in OS.get_cmdline_user_args():reflections.set_quality(0)
+ if "--fine" in OS.get_cmdline_user_args():reflections.set_quality(2)
  build_ui()
  preset(0)
  if testing:
@@ -258,10 +262,15 @@ func _ready():
   if OS.get_environment("SPA_CHECK_DIR")!="":path=OS.get_environment("SPA_CHECK_DIR").replace("\\","/")
   await verify()
  else:
+  if "--spa" in OS.get_cmdline_user_args():preset(5)
   if "--reception" in OS.get_cmdline_user_args():reception_view()
   Input.mouse_mode=Input.MOUSE_MODE_VISIBLE
   refresh()
+  sync_reflections(0.)
 func capture(file):
+ # Tests do not run _process. Synchronize camera-dependent visibility before drawing.
+ update_objects(0.)
+ sync_reflections(0.)
  await get_tree().process_frame
  await RenderingServer.frame_post_draw
  await RenderingServer.frame_post_draw
@@ -278,8 +287,11 @@ func verify():
  await capture("Porch")
  await flowtest()
  await check_people()
- print("SONGJIAN COMPLETE")
- get_tree().quit()
+ print("Wave samples ",tub.count," avg microseconds ",float(tub.cost)/maxi(tub.count,1))
+ expect(surfaces.maps.size()==37,"30 PBR maps and seven probes")
+ expect(reflections.ready and reflections.proxies.size()>30,"floor reflection proxies")
+ if failed_checks==0:print("SONGJIAN COMPLETE")
+ get_tree().quit(0 if failed_checks==0 else 1)
 
 
 var selected=-1
@@ -369,12 +381,14 @@ func choose(i):
  if not testing and pointer_active:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
  tell("已选"+service+"足浴   ·   沿走廊右手第一间，01 室",4)
 # Timeline goes both ways so ending a bath mid-step never snaps the feet.
+var tub=preload("res://Tub.gd").new()
 var dip_time := 0.0
 var leaving_bath := false
 const FOOT_DURATION := 1.18
 const FOOT_DELAY := .54
 
 func reset_feet():
+ tub.clear()
  dip_time=0.
  leaving_bath=false
  for mat in soak_materials:mat.set_shader_parameter("dip",Vector2.ZERO)
@@ -579,8 +593,8 @@ func refresh():
   band.size.x=831
   band.text="   WASD 行走     鼠标 环视     E / 左键 互动     1–5 场景    6 足浴    7 换鞋    8 接待     H 隐藏     F11 全屏     Esc 释放   "
  if free and not atdesk:
-  band.text="单击画面继续漫游     /     Esc 释放鼠标"
-  band.size.x=355
+  band.text="单击画面开始操作     /     Esc 释放鼠标     /     F5 地面反射"
+  band.size.x=550
  band.visible=(not quiet or free) and not atdesk
  prompt.visible=not (quiet or atdesk or free or on_bench or (seated and focus.get("key","")=="soak")) and not focus.is_empty()
  if prompt.visible:
@@ -599,6 +613,10 @@ func _input(e):
   get_window().title=ProjectSettings.get_setting("application/config/name")+"   /   "+str([720,900,1080][quality_tier])+"p"
   return
  if testing:return
+ if e is InputEventKey and e.pressed and !e.echo and e.keycode==KEY_F5:
+  reflections.set_quality((reflections.quality+1)%3)
+  tell(["地面反射 · 节能（关闭）","地面反射 · 标准","地面反射 · 精细"][reflections.quality],1.55)
+  return
  if atdesk:
   if e is InputEventKey and e.pressed and not e.echo:
    if e.keycode==KEY_ESCAPE:
@@ -666,10 +684,14 @@ func _process(dt):
  if not seated and not atdesk and Input.mouse_mode==Input.MOUSE_MODE_CAPTURED:
   var dir=Vector3(int(Input.is_key_pressed(KEY_D))-int(Input.is_key_pressed(KEY_A)),0,int(Input.is_key_pressed(KEY_S))-int(Input.is_key_pressed(KEY_W))).normalized().rotated(Vector3.UP,eye.rotation.y)
   step_walk(dir,dt)
+ sync_reflections(dt)
  refresh()
 
+var failed_checks=0
 func expect(ok,msg):
- if not ok:push_error("CHECK FAILED "+msg)
+ if not ok:
+  failed_checks+=1
+  push_error("CHECK FAILED "+msg)
 func route(points):
  for i in range(points.size()-1):
   var start=Vector3(points[i][0],1.558,points[i][1])
@@ -683,7 +705,7 @@ func route(points):
 func aim_action(key,p):
  eye.look_at(p)
  refresh()
- if focus.get("key","")!=key:push_error("CHECK FAILED "+key+" at "+str(eye.position)+" got "+str(focus))
+ if focus.get("key","")!=key:expect(false,key+" at "+str(eye.position)+" got "+str(focus))
  else:act(focus)
 func flowtest():
  preset(0)
@@ -812,6 +834,9 @@ func people_setup():
      mat.set_shader_parameter("portrait",PORTRAIT)
      mat.set_shader_parameter("fibers",TEX)
      mat.set_shader_parameter("mode",FABRICS.find(item))
+     if item in ["cotton","leather","metal","tunic"]:
+      surfaces.set_maps(mat,{"cotton":"linen","leather":"hide","metal":"alloy","tunic":"linen"}[item])
+     if item in ["leather","metal","skin"]:surfaces.set_probe(mat,"desk" if staff else "locker",-1)
     mats[item]=mat
    if ob.name=="Soak":
     var moving=mats[item].duplicate()
@@ -827,6 +852,7 @@ func people_setup():
  for j in 3:
   var water=ShaderMaterial.new()
   water.shader=BASIN
+  surfaces.set_probe(water,"tub",j)
   water.set_shader_parameter("immersion",Vector2.ZERO)
   rooms[j].get_node("Water").set_surface_override_material(0,water)
   water_mats.append(water)
@@ -856,7 +882,10 @@ func pose_update():
  guest.get_node("Seated").scale.y=1.084 if on_bench else .961
  site.get_node("GuestSlides").visible=not shoes
  var illumination=.5 if bathing and low[seatroom] else 1.
- for moving in soak_materials:moving.set_shader_parameter("light_level",illumination)
+ for moving in soak_materials:
+  moving.set_shader_parameter("light_level",illumination)
+  if bathing and moving.shader==PERSON and moving.get_shader_parameter("mode")==2:
+   surfaces.set_probe(moving,"tub",seatroom)
  for k in guest_mats:
   if k!="shadow":guest_mats[k].set_shader_parameter("light_level",illumination)
  for j in 3:
@@ -881,6 +910,8 @@ func switch_footwear():
  shoe_lift=.44
 func guest_motion(dt):
  animate_feet(dt)
+ if seated and seatroom>=0:
+  tub.tick(dt,water_mats[seatroom],Vector2(guest.position.x,guest.position.z+.835))
  if shoe_lift<=0.:return
  var before=shoe_lift
  shoe_lift=maxf(0.,shoe_lift-dt)
@@ -915,6 +946,8 @@ func look_down(j,x):
  eye.fov=zoom
  place_guest(0.)
  eye.position.z+=.369
+ # Bring back the detailed wooden tub before its water draws, in all 3 room instances.
+ update_objects(0.)
 
 
 func reception_view():
@@ -937,16 +970,22 @@ func check_people():
    var a=world(Vector3(x,.794,-7.088),j)
    aim_action("sit",a)
    expect(guest.visible and seatroom==j,"seat in each suite")
+   expect(fittings[j].is_visible_in_tree() and close_detail[j],"full tub and chair on jump to room "+str(j+1))
    expect(abs(guest.position.x-a.x)<.001,"occupy chosen chair")
    if low[j]:light_toggle(j)
    start_bath(j,2 if x<3. else 1)
    if j==0 and x<3.:
     await capture("Rest")
-    animate_feet(.57)
+    guest_motion(.57)
     await capture("OverRim")
-    animate_feet(.47)
+    guest_motion(.34)
+    guest_motion(.13)
+    expect(tub.age.x<.2 and tub.age.y>2.,"first foot contact")
+    if tub.engine:expect(tub.count>0 and water_mats[j].get_shader_parameter("live_water"),"first foot ripple")
+    else:expect(not water_mats[j].get_shader_parameter("live_water"),"shader-only water")
     await capture("OneIn")
-   animate_feet(2.)
+   for step in 60:guest_motion(1./30.)
+   expect(tub.current==water_mats[j] and tub.wet==Vector2.ONE,"live wave field on occupied seat")
    expect(dip_time>1.7,"both feet submerged")
    if j==1:
     start_bath(j,0)
@@ -961,7 +1000,10 @@ func check_people():
    await capture("Feet"+str(j)+("A" if x<3. else "B"))
    exit_seat()
    expect(leaving_bath and seated,"withdraw before standing")
-   animate_feet(2.)
+   guest_motion(.45)
+   expect(tub.strength.y<0. and tub.age.y<.1,"withdrawal ripple")
+   guest_motion(2.)
+   expect(tub.current==null,"release wave map")
    expect(valid(eye.position) and not guest.visible,"stand up")
  bench_seat(Vector3(-.617,1.56,-.594))
  expect(on_bench and guest.visible,"bench shortcut")

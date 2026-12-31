@@ -1,5 +1,11 @@
 shader_type spatial;
 render_mode unshaded,cull_disabled;
+#include "res://pbr/Probe.gdshaderinc"
+uniform sampler2D base_map:source_color,filter_linear_mipmap,repeat_enable;
+uniform sampler2D normal_map:filter_linear_mipmap,repeat_enable;
+uniform sampler2D orm_map:filter_linear_mipmap,repeat_enable;
+uniform vec2 metres=vec2(1.);
+varying vec3 local_pos;
 uniform sampler2D portrait : source_color,filter_linear_mipmap_anisotropic;
 uniform sampler2D fibers : repeat_enable,filter_linear_mipmap_anisotropic;
 uniform int mode;
@@ -14,6 +20,7 @@ mat2 turn(float a){
  return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
 }
 void vertex(){
+ local_pos=VERTEX;
  if(moving_legs){
   float side=sign(VERTEX.x);
   float phase=side<0.?dip.x:dip.y;
@@ -92,6 +99,28 @@ void fragment(){
   if(mode==3||mode==4){
    c+=vec3(1.,.89,.72)*((mode==4?.39:.128)*highlight+.081*rim);
   }
+ }
+ // Clothing coordinates follow the local rest position, including the trouser folds.
+ if(mode==1 || mode==3 || mode==4 || mode==7){
+  vec2 st=vec2(local_pos.x,mode==7?local_pos.y:local_pos.z-.74*local_pos.y)/metres;
+  vec3 dye=texture(base_map,st).rgb;
+  vec3 orm=texture(orm_map,st).rgb;
+  vec2 b=(texture(normal_map,st).rg*2.-1.);
+  vec3 ns=normalize(n+vec3(b.x,b.y,0.)*.45);
+  c*=mix(vec3(1.),dye*orm.r/.763,mode==7?.31:.48);
+  c*=clamp(1.+.40*dot(ns-n,key),.91,1.09);
+  if(mode==3 || mode==4){
+   vec3 env=env_radiance(w,reflect(-v,ns),orm.g);
+   vec3 brdf=env_brdf(mix(vec3(.04),vec3(.81,.55,.28),orm.b),orm.g,clamp(abs(dot(ns,v)),0.,1.));
+   c=sqrt(max(c*c*(1.-.6*orm.b)+.65*env*brdf,.0001));
+  }
+ }
+ if(mode==2 && moving_legs && w.y<.39){
+  // A damp line moves with the existing surface height; the face is never affected.
+  float wet=smoothstep(.207,.231,w.y)*(1.-smoothstep(.244,.33,w.y));
+  float nv=clamp(abs(dot(n,v)),.02,1.);
+  vec3 shine=env_radiance(w,reflect(-v,n),.163)*env_brdf(vec3(.022),.163,nv);
+  c=sqrt(max(c*c*(1.-.07*wet)+shine*wet,vec3(.0001)));
  }
  ALBEDO=clamp(c*light_level,vec3(.001),vec3(1.));
 }

@@ -1,6 +1,6 @@
 config_version=5
 [application]
-config/name="松间足道 · Songjian  /  Studio Plus · 小夜曲"
+config/name="松间足道 · 小夜曲  /  PBR 水光版"
 run/main_scene="res://Main.tscn"
 [display]
 window/size/viewport_width=1280

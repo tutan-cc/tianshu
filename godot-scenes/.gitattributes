@@ -17,3 +17,10 @@
 *.scn binary
 *.rgi filter=lfs diff=lfs merge=lfs -text
 *.ogg binary
+*.dat binary
+*.gdshaderinc text eol=lf
+*.gdextension text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+Cargo.lock text eol=lf
+*.ps1 text eol=lf

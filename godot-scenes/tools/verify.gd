@@ -63,13 +63,32 @@ func check_spa(sc):
      count += 1
     break
  check(count==6,"Missing room switch")
+ check(sc.surfaces.maps.size()==37,"PBR maps and local probes")
+ check(sc.reflections.ready and sc.reflections.proxies.size()>30,"Planar reflection geometry")
+ for mode in [2,0,1]:
+  key(sc,KEY_F5)
+  check(sc.reflections.quality==mode,"F5 reflection quality")
  sc.preset(5)
  sc.start_bath(0,2)
  sc.studio._process(.03)
  check(sc.guest.visible and !sc.studio.actor.visible,"Seated body replaces standing body")
+ sc.guest_motion(.94)
+ check(sc.tub.wet.x>0. and sc.tub.wet.y==0.,"First foot contacts the water first")
+ sc.guest_motion(1.)
+ check(sc.tub.current==sc.water_mats[0] and sc.tub.wet==Vector2.ONE,"Both feet submerged in selected tub")
+ if sc.tub.engine:
+  check(sc.tub.count>0 and sc.tub.current.get_shader_parameter("live_water"),"SpaWave map active")
+ elif "--require-wave" in OS.get_cmdline_user_args():
+  check(false,"Native SpaWave extension required but unavailable")
+ else:
+  check(not sc.tub.current.get_shader_parameter("live_water"),"Shader water fallback")
  sc.exit_seat()
+ check(sc.leaving_bath and sc.seated,"Withdraw feet before standing")
+ sc.guest_motion(.45)
+ check(sc.tub.strength.y<0.,"Second foot exits first")
+ sc.guest_motion(2.)
  sc.pose_update()
- check(!sc.guest.visible,"Stand up after treatment")
+ check(!sc.guest.visible and sc.tub.current==null,"Stand up and release water map")
 
 func check_nova(sc):
  sc.jump(1)
@@ -130,5 +149,7 @@ func run():
     check(sc.team.screened(start-Vector3(1.26,0,0)),"Door blocks employee card")
   "nova":check_nova(sc)
   _:check(false,"Unknown project folder "+name)
+ var music=root.get_node_or_null("Serenade")
+ if music:await music.retire_audio()
  print("VERIFY ",name," failures=",failed)
  quit(int(failed>0))
