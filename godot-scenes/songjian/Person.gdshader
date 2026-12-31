@@ -8,7 +8,35 @@ uniform float blink=0.;
 varying vec3 w;
 varying vec3 nrm;
 varying vec3 local_n;
+uniform bool moving_legs=false;
+uniform vec2 dip;
+mat2 turn(float a){
+ return mat2(vec2(cos(a),sin(a)),vec2(-sin(a),cos(a)));
+}
 void vertex(){
+ if(moving_legs){
+  float side=sign(VERTEX.x);
+  float phase=side<0.?dip.x:dip.y;
+  float lift=smoothstep(0.,.36,phase)*(1.-smoothstep(.62,1.,phase));
+  float swing=1.-smoothstep(.29,.68,phase);
+  float hip=.61*lift-.063*swing*(1.-lift);
+  float shin=.21*lift-.063*swing*(1.-lift);
+  float knee=smoothstep(.47,.59,VERTEX.z+.38*(.59-VERTEX.y));
+  float ankle=1.-smoothstep(.126,.205,VERTEX.y);
+  vec2 root=vec2(.06,.62), joint=vec2(.52,.595), heel=vec2(.771,.137);
+  vec2 tip=root+turn(hip)*(joint-root);
+  vec2 thigh=root+turn(hip)*(VERTEX.zy-root);
+  vec2 calf=tip+turn(shin)*(VERTEX.zy-joint);
+  vec2 foot=tip+turn(shin)*(heel-joint)+VERTEX.zy-heel;
+  float weight=smoothstep(.04,.32,VERTEX.z);
+  VERTEX.zy=mix(VERTEX.zy,mix(thigh,mix(calf,foot,ankle),knee),weight);
+  NORMAL.zy=turn(weight*mix(hip,shin*(1.-ankle),knee))*NORMAL.zy;
+  vec2 pivot=vec2(side*.111,.06);
+  mat2 yaw=turn(-side*.377*swing*weight);
+  VERTEX.xz=pivot+yaw*(VERTEX.xz-pivot);
+  NORMAL.xz=yaw*NORMAL.xz;
+ }
+
  w=(MODEL_MATRIX*vec4(VERTEX,1.)).xyz;
  nrm=normalize(MODEL_NORMAL_MATRIX*NORMAL);
  local_n=NORMAL;

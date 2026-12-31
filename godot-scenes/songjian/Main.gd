@@ -139,6 +139,7 @@ func setup():
   spot("locker",cabinet,.232,"鞋柜  %02d"%(j+1),j+3)
  update_objects(1.)
 func preset(i):
+ reset_feet()
  on_bench=false
  shoe_lift=0.
  seated=i==5
@@ -254,6 +255,7 @@ func _ready():
  preset(0)
  if testing:
   path=screenshot_folder()
+  if OS.get_environment("SPA_CHECK_DIR")!="":path=OS.get_environment("SPA_CHECK_DIR").replace("\\","/")
   await verify()
  else:
   if "--reception" in OS.get_cmdline_user_args():reception_view()
@@ -366,7 +368,39 @@ func choose(i):
  menu.hide()
  if not testing and pointer_active:Input.mouse_mode=Input.MOUSE_MODE_CAPTURED
  tell("已选"+service+"足浴   ·   沿走廊右手第一间，01 室",4)
+# Timeline goes both ways so ending a bath mid-step never snaps the feet.
+var dip_time := 0.0
+var leaving_bath := false
+const FOOT_DURATION := 1.18
+const FOOT_DELAY := .54
+
+func reset_feet():
+ dip_time=0.
+ leaving_bath=false
+ for mat in soak_materials:mat.set_shader_parameter("dip",Vector2.ZERO)
+ for mat in water_mats:mat.set_shader_parameter("immersion",Vector2.ZERO)
+
+func animate_feet(dt):
+ if not seated or seatroom<0:return
+ var goal := FOOT_DURATION+FOOT_DELAY if baths[seatroom]>0 and not leaving_bath else 0.
+ if dip_time==goal and not leaving_bath:return
+ dip_time=move_toward(dip_time,goal,dt)
+ var phase=Vector2(clampf(dip_time/FOOT_DURATION,0.,1.),clampf((dip_time-FOOT_DELAY)/FOOT_DURATION,0.,1.))
+ for mat in soak_materials:mat.set_shader_parameter("dip",phase)
+ water_mats[seatroom].set_shader_parameter("immersion",Vector2(smoothstep(.69,.83,phase.x),smoothstep(.69,.83,phase.y)))
+ if leaving_bath and dip_time<=0.:
+  baths[seatroom]=0
+  finish_exit()
+
 func exit_seat():
+ if seatroom>=0 and dip_time>0.:
+  leaving_bath=true
+  tell("收脚中…",.9)
+  return
+ finish_exit()
+
+func finish_exit():
+ reset_feet()
  if valid(leave):eye.position=leave
  elif seatroom>=0:eye.position=world(Vector3(2.72,1.56,-5.256),seatroom)
  else:eye.position=Vector3(-3.181,1.56,-4.435)
@@ -414,6 +448,7 @@ func next_tv(j):
  groups[j]["LiRiver"].set_shader_parameter("program",tv_set[j])
  tell(["电视已关闭","频道 01    /    江岸山水","频道 02    /    城市傍晚","频道 03    /    呼吸节奏"][tv_set[j]],1.8)
 func start_bath(j,v):
+ if leaving_bath:return
  baths[j]=v
  elapsed[j]=0.
  pose_update()
@@ -437,6 +472,7 @@ func acknowledge(s):
   studio.touch_at(s.p)
  else:studio.touch()
 func act(s):
+ if leaving_bath:return
  if not s:return
  var j=s.j
 
@@ -532,6 +568,8 @@ func refresh():
   var m=baths[seatroom]
   var st=int(elapsed[seatroom])
   var desc="未开始" if m==0 else (("艾草" if m==2 else "温水")+"   %02d:%02d"%[floor(st/60.),st%60])
+  if leaving_bath or (m==0 and dip_time>0.):desc="收脚中"
+  elif m>0 and dip_time<FOOT_DURATION+FOOT_DELAY:desc="双脚入水中"
   band.size.x=793
   band.text="  %02d 室   /   "%(seatroom+1)+desc+"      B 足浴      T 换台      L 灯光      C 呼叫      F 喝茶      空格 起身      H 隐藏"
  elif seated:
@@ -703,6 +741,7 @@ func flowtest():
  aim_action("sit",Vector3(3.811,.794,-7.088))
  expect(seatroom==0 and baths[0]==2,"room seat and mugwort")
  refresh()
+ animate_feet(2.)
  await capture("Sit")
  aim_action("tv",Vector3(3.255,1.46,-4.221))
  expect(tv_set[0]==2,"television")
@@ -713,6 +752,7 @@ func flowtest():
  refresh()
  await capture("Service")
  exit_seat()
+ animate_feet(2.)
  route([[2.782,-5.557],[2.781,-4.971],[0,-4.971],[0,-6.624],[-3.194,-6.624],[0,-6.624],[0,-8.99],[3.44,-8.99],[0,-8.99],[0,-11.342],[0,6.5]])
  print("Walk, entry, tea, locker, front desk, 3 rooms, doors, seat, service, lighting, media and exit checked")
 
@@ -737,6 +777,7 @@ var age=0.
 var next_blink=3.84
 var water_mats=[]
 var gaze=0.
+var soak_materials=[]
 func people_setup():
  add_child(guest)
  guest.name="Guest"
@@ -772,13 +813,21 @@ func people_setup():
      mat.set_shader_parameter("fibers",TEX)
      mat.set_shader_parameter("mode",FABRICS.find(item))
     mats[item]=mat
-   ob.set_surface_override_material(k,mats[item])
+   if ob.name=="Soak":
+    var moving=mats[item].duplicate()
+    if item=="shadow":
+     moving.shader=Shader.new()
+     moving.shader.code="shader_type spatial; uniform vec2 dip; varying float amount; void vertex(){amount=smoothstep(.92,1.,VERTEX.x<0.?dip.x:dip.y);} void fragment(){ALBEDO=vec3(.06,.04,.02);ALPHA=.52*amount*(1.-smoothstep(.35,1.,UV.x));}"
+    else:moving.set_shader_parameter("moving_legs",true)
+    soak_materials.append(moving)
+    ob.set_surface_override_material(k,moving)
+   else:ob.set_surface_override_material(k,mats[item])
  models.free()
  guest.hide()
  for j in 3:
   var water=ShaderMaterial.new()
   water.shader=BASIN
-  water.set_shader_parameter("feet",Vector3(0,-1,100))
+  water.set_shader_parameter("immersion",Vector2.ZERO)
   rooms[j].get_node("Water").set_surface_override_material(0,water)
   water_mats.append(water)
 func attend(dt):
@@ -807,6 +856,7 @@ func pose_update():
  guest.get_node("Seated").scale.y=1.084 if on_bench else .961
  site.get_node("GuestSlides").visible=not shoes
  var illumination=.5 if bathing and low[seatroom] else 1.
+ for moving in soak_materials:moving.set_shader_parameter("light_level",illumination)
  for k in guest_mats:
   if k!="shadow":guest_mats[k].set_shader_parameter("light_level",illumination)
  for j in 3:
@@ -819,6 +869,7 @@ func pose_update():
   water.set_shader_parameter("serving",float(baths[j]==2))
   water.set_shader_parameter("light_level",.466 if low[j] else 1.)
 func place_guest(angle):
+ reset_feet()
  guest.position=Vector3(eye.position.x,0.,eye.position.z)
  guest.rotation.y=angle
  shoe_lift=0.
@@ -829,6 +880,7 @@ func switch_footwear():
  if shoe_lift>0.:return
  shoe_lift=.44
 func guest_motion(dt):
+ animate_feet(dt)
  if shoe_lift<=0.:return
  var before=shoe_lift
  shoe_lift=maxf(0.,shoe_lift-dt)
@@ -859,10 +911,10 @@ func look_down(j,x):
  eye.position=world(Vector3(x,1.221,-7.174),j)
  eye.rotation=Vector3(-1.175,PI,0.)
  sitting_dir=eye.rotation.y
- zoom=59.
+ zoom=62.
  eye.fov=zoom
  place_guest(0.)
- eye.position.z+=.402
+ eye.position.z+=.369
 
 
 func reception_view():
@@ -888,12 +940,28 @@ func check_people():
    expect(abs(guest.position.x-a.x)<.001,"occupy chosen chair")
    if low[j]:light_toggle(j)
    start_bath(j,2 if x<3. else 1)
+   if j==0 and x<3.:
+    await capture("Rest")
+    animate_feet(.57)
+    await capture("OverRim")
+    animate_feet(.47)
+    await capture("OneIn")
+   animate_feet(2.)
+   expect(dip_time>1.7,"both feet submerged")
+   if j==1:
+    start_bath(j,0)
+    animate_feet(.4)
+    expect(dip_time>0. and dip_time<1.7,"reverse in progress")
+    start_bath(j,1)
+    animate_feet(2.)
    var old=guest.global_transform
    eye.rotation.x=-1.023
    eye.rotation.y+=.05
    expect(guest.global_transform==old,"independent head and legs")
    await capture("Feet"+str(j)+("A" if x<3. else "B"))
    exit_seat()
+   expect(leaving_bath and seated,"withdraw before standing")
+   animate_feet(2.)
    expect(valid(eye.position) and not guest.visible,"stand up")
  bench_seat(Vector3(-.617,1.56,-.594))
  expect(on_bench and guest.visible,"bench shortcut")
