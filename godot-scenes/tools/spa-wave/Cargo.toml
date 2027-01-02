@@ -1,0 +1,9 @@
+[package]
+name="spa_wave"
+version="0.1.0"
+edition="2021"
+[lib]
+crate-type=["cdylib"]
+[dependencies]
+godot={version="0.4",default-features=false,features=["api-4-4"]}
+symplect3d={git="https://github.com/tuzuminami/symplect3d", rev="641ed8841d221d4abefdf503aad156048123c990"}

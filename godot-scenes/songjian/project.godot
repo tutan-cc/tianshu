@@ -1,0 +1,19 @@
+config_version=5
+[application]
+config/name="松间足道 · 小夜曲  /  PBR 水光版"
+run/main_scene="res://Main.tscn"
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/size/window_width_override=1152
+window/size/window_height_override=648
+window/stretch/mode="canvas_items"
+window/stretch/aspect="keep"
+[rendering]
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+anti_aliasing/quality/msaa_3d=2
+environment/defaults/default_clear_color=Color(0.285,0.408,0.55,1)
+
+[autoload]
+Serenade="*res://Serenade.gd"

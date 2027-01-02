@@ -1,0 +1,17 @@
+.godot/
+.import/
+build/
+screenshots/
+export_credentials.cfg
+*.exe
+*.pck
+*.tmp
+*.log
+team.json
+__pycache__/
+*.pyc
+*.blend1
+/tools/spa-wave/target/
+/songjian/spa_wave.dll
+/songjian/spa_wave.gdextension
+/songjian/spa_wave.gdextension.uid
